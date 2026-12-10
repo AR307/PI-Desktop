@@ -102,3 +102,21 @@ export type MirrorCodingAccountState = {
   catalog?: MirrorCodingCatalog;
   pendingRevocation: boolean;
 };
+
+/** Read-only server observations; null means no samples in the server window. */
+export type MirrorCodingGroupDetection = {
+  observedAt: number;
+  cacheWindowMinutes: number;
+  groups: Array<{
+    id: string;
+    avgTtftMs: number | null;
+    avgTokensPerSecond: number | null;
+    cacheRate: number | null;
+    series: Array<{ at: number; successRate: number | null }>;
+  }>;
+};
+
+export type MirrorCodingGroupDetectionState =
+  | { status: "idle" | "loading" }
+  | { status: "ready"; data: MirrorCodingGroupDetection }
+  | { status: "error"; error: "requestFailed" | "reauthorization_required" };

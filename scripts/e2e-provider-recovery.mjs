@@ -393,7 +393,7 @@ try {
     return list.find(
       (t) =>
         t.type === "page" &&
-        t.url.includes("index.html") &&
+        t.url.includes("/renderer/index.html") &&
         !t.url.includes("launcher") &&
         !t.url.includes("plugin"),
     );
@@ -421,9 +421,7 @@ try {
   );
   const settings = await ipc("settingsGet");
   await ipc("settingsSet", { ...settings, language: "zh-CN" });
-  await waitFor(() => evaluate("!!document.querySelector('[data-surface=startup-guide]')"), "fresh-profile startup guide");
-  await evaluate("document.querySelector('.startup-guide-header button').click()");
-  await waitFor(() => evaluate("!document.querySelector('[data-surface=startup-guide]')"), "startup guide dismissed");
+  await evaluate("window.__PI_DESKTOP__.skipStartupOverlays()");
   console.log("ARTIFACTS", artifacts);
   await run("01-network-recovery", "recover");
   await run("02-stream-recovery", "stream");

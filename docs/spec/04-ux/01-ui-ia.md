@@ -93,7 +93,9 @@ destination, chat as the home surface, tools and permissions inline.
   chrome; while Extensions is active, the sidebar Plugin market row performs one
   Back step as the only pointer affordance. Neither the main titlebar nor the
   sidebar has a notification action (D130/D117 superseded by issue #2431); the
-  durable local inbox keeps feeding sidebar outcome badges. In work-panel preview mode, MainChat is unmounted
+  durable local inbox feeds session outcome indicators in the sidebar. The Dock
+  and taskbar show the standard application icon without a task unread count.
+  In work-panel preview mode, MainChat is unmounted
   and a window-level 46px chrome row keeps New Task, sidebar, and native window
   controls available without owning a drag or no-drag rectangle across the
   panel. The panel header alone owns dragging in the preview pane; its actual
@@ -219,10 +221,19 @@ destination, chat as the home surface, tools and permissions inline.
   scrolling internally, so standalone work stays visible without displacing
   project navigation. The following `Projects` heading exposes the
   folder-picker action; retained project groups use the remaining height and
-  scroll independently.
+  scroll independently. Connected-host groups follow the local ones under their
+  own `Remote` heading, emitted only while at least one host group is visible,
+  so a host project never reads as a retained local one.
 - **Identity**: each project group is keyed by a host-owned logical group id;
   each root path remains canonical and is never inferred from an ambiguous
   folder basename. Legacy single-folder projects are compatibility groups.
+  Host-owned remote project groups use the same header and disclosure as local
+  groups, and their catalog key is presentation state only: it never becomes a
+  retained local project path. Their order follows the sidebar project sort
+  (`recent`, `created`, `oldest`, `name`) instead of the arrival order of host
+  session rows, so opening a conversation in one host project never moves that
+  group above another. Because the section heading already names the host
+  class, a row inside it does not repeat a per-row `Remote` chip.
 - **Header**: project name, current-workspace dot, disclosure, new-task action,
   and an overflow menu. Workspace context is not navigation selection: project
   headers have no persistent selected background, including when no conversation
@@ -476,8 +487,9 @@ shared capability contract:
 |---|---|---|
 | Command palette | Cmd/Ctrl+K (also Cmd/Ctrl+Shift+P per D014) | builtin + plugin commands |
 | Model menu | Composer-right model × reasoning chip | configured provider/model choices + settings entry (D091) |
-| Settings dialog | sidebar footer Settings, `Mod+,`, deep links | modal over the current page; waits behind the startup guide and announcement ([06-settings-ia](06-settings-ia.md) §1) |
-| Startup guide / announcement | first launch (once) or Settings → About / first launch of a release with an enabled announcement (once) | [05-onboarding](05-onboarding.md) §3–§5 |
+| Settings dialog | sidebar footer Settings, `Mod+,`, deep links | modal over the current page; waits behind the startup guide ([06-settings-ia](06-settings-ia.md) §1) |
+| Startup guide | first launch (once) or Settings → About | modal; [05-onboarding](05-onboarding.md) §3 |
+| Release update cards | first launch of a release that ships cards (once) or Settings → About → *Open* | a dialog over the shell (scrim + focus trap) whose Down button becomes Close only on the last card; the startup guide and Settings open above it. One card at a time, content fades in place ([05-onboarding](05-onboarding.md) §4–§5) |
 | Notification inbox | none (entry removed, issue #2431) | All/Unread views, task failure rows only (successful completions are hidden, D295), mark-all-read and clear actions (D130/D117) |
 | Toasts | events (plugin toast, backend restored, copy) | top-center of the live main-content safe area; viewport fallback; 4s default, 8s for errors |
 | Project switcher | empty-home underlined project name | sidebar open projects + search + clone git project + open project |
@@ -508,11 +520,15 @@ shared capability contract:
   stands. The switcher
   lists "Temporary chat" first, so the next task can leave or join a project from
   the empty home.
-- New task resolves the temporary group by its most recent session: if that
-  session has `messageCount = 0`, it is selected and reused; otherwise a
+- New task resolves the target group's empty slot in order: the selected,
+  in-scope, eligible empty session is reused first (the task the user is
+  composing in), then that group's most recent empty session; otherwise a
   durable empty session is created immediately and appears in the sidebar. A
   project row's `+` and the empty-home switcher resolve their target group the
-  same way. Repeated clicks therefore keep one empty slot per target group; an
+  same way. While the selected slot stays empty, it also remains the first row
+  of Recent history even when a background append gives another session a
+  newer `updatedAt`; other empty rows keep their ordinary updated-time
+  position. Repeated clicks therefore keep one empty slot per target group; an
   empty slot remains persisted until the user deletes or archives it.
 - The conversation topbar's project crumb (or a "Temporary chat" crumb for a
   temporary session) opens a menu that moves an idle local conversation into

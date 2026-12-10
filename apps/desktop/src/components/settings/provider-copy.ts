@@ -54,6 +54,9 @@ export function copyProviderConfiguration(provider: ProviderPublic, name: string
       ...(model.apiStyle !== undefined ? { apiStyle: model.apiStyle } : {}),
       ...(model.mirrorCodingGroupId !== undefined ? { mirrorCodingGroupId: model.mirrorCodingGroupId } : {}),
       ...(model.fastModeAllowed !== undefined ? { fastModeAllowed: model.fastModeAllowed } : {}),
+      ...(model.allowEmptyThinkingSignature !== undefined
+        ? { allowEmptyThinkingSignature: model.allowEmptyThinkingSignature }
+        : {}),
     })),
   };
 }

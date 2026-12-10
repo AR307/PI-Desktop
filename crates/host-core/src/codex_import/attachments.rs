@@ -145,6 +145,7 @@ pub fn read(content: &Value, source: &Path, cwd: Option<&str>) -> ImportedAttach
             size: Some(bytes.len() as i64),
             text: None,
             inline_path: None,
+            line_range: None,
         });
         result.blobs.push(Blob { reference, bytes });
     }

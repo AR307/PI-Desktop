@@ -249,6 +249,9 @@ fn rewrite_capability_state(path: &Path, roots: &Roots) -> Result<()> {
                 .as_deref()
                 .and_then(|path| roots.remap(path))
             {
+                // CapabilityState keys on `normalize_project_path`; `remap`
+                // answers in the destination's native spelling, which differs
+                // from that key on Windows.
                 identity.project_path =
                     Some(crate::agent_capabilities::normalize_project_path(&project));
                 changed = true;

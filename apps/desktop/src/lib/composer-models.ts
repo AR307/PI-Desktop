@@ -1,7 +1,7 @@
 import {
   bindingSupportsImages,
+  configuredChatModels,
   effectiveContextWindow,
-  isImageOnlyChatModel,
   isImageGenerationModel,
   type ImageGenerationBindings,
   modelMatchesFilter,
@@ -33,31 +33,6 @@ export function composerModelMetadata(
 }
 
 /**
- * One chat-eligibility answer everywhere: a model bound for image generation
- * stays chat-eligible unless its discovered metadata names no text output or
- * its id is a pure image-generation endpoint (#2253).
- */
-export function composerModelChatEligible(
-  imageGeneration: ImageGenerationBindings | null | undefined,
-  providerId: string | undefined,
-  modelId: string | undefined,
-  discovered?: readonly ModelInfo[],
-): boolean {
-  const metadata = composerModelMetadata(discovered, modelId);
-  return !isImageOnlyChatModel(imageGeneration, providerId, modelId, metadata);
-}
-
-function configuredModelIds(provider: ConfiguredProvider): string[] {
-  const ids = (provider.models ?? [])
-    .map((binding) => binding.id.trim())
-    .filter(Boolean);
-  if (ids.length > 0) return [...new Set(ids)];
-
-  const legacyId = provider.defaultModelId?.trim();
-  return legacyId ? [legacyId] : [];
-}
-
-/**
  * Build the Composer model list from the models explicitly enabled in
  * provider settings. Discovery only enriches an exact configured id; it does
  * not grant every discovered model access to the conversation picker or lend
@@ -70,22 +45,18 @@ export function composerModelsForProvider(
 ): ModelInfo[] {
   const task = typeof imageGenerationOrTask === "string" ? imageGenerationOrTask : "chat";
   const imageGeneration = typeof imageGenerationOrTask === "string" ? undefined : imageGenerationOrTask;
-  return configuredModelIds(provider).filter((modelId) => {
-    const metadata = discovered?.find((model) => sameComposerModelId(model.modelId, modelId));
-    if (metadata?.discoveryState === "unlisted") return false;
-    if (provider.mirrorCoding) {
-      return task === "image"
-        ? Boolean(provider.mirrorCoding.imageRoutes?.[modelId] || provider.mirrorCoding.imageModels?.[modelId])
-        : Boolean(provider.mirrorCoding.routes[modelId]);
-    }
-    return task === "image"
-      ? isImageGenerationModel(imageGeneration, provider.id, modelId)
-      : !isImageOnlyChatModel(imageGeneration, provider.id, modelId, metadata);
-  }).map((modelId) => {
-    const metadata = (discovered ?? []).find((model) =>
-      sameComposerModelId(model.modelId, modelId),
-    );
-    const binding = composerModelBinding(provider, modelId);
+  const configured = task === "chat"
+    ? configuredChatModels(provider, discovered, imageGeneration)
+    : (provider.models ?? []).flatMap((binding) => {
+        const modelId = binding.id;
+        const metadata = discovered?.find((model) => sameComposerModelId(model.modelId, modelId));
+        if (metadata?.discoveryState === "unlisted") return [];
+        const enabled = provider.mirrorCoding
+          ? Boolean(provider.mirrorCoding.imageRoutes?.[modelId] || provider.mirrorCoding.imageModels?.[modelId])
+          : isImageGenerationModel(imageGeneration, provider.id, modelId);
+        return enabled ? [{ modelId, metadata, binding }] : [];
+      });
+  return configured.map(({ modelId, metadata, binding }) => {
     const contextWindow = effectiveContextWindow(
       metadata?.contextWindow,
       binding?.contextWindow,

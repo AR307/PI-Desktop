@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { dirname, delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 register(new URL("../apps/desktop/test/helpers/ts-import-hooks.mjs", import.meta.url));
+register(new URL("../apps/desktop/test/helpers/native-session-electron-hook.mjs", import.meta.url));
 const { createBackgroundContinuationCoordinator } = await import("../apps/desktop/electron/main/runtime/background-continuations.ts");
 const { createAgentHostBridge } = await import("../apps/desktop/electron/main/agent-host-bridge.ts");
 const { registerAgentIpc } = await import("../apps/desktop/electron/main/ipc/agent-ipc.ts");

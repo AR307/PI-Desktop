@@ -120,6 +120,7 @@ fn hydrate_dynamic_plugin_models(db: &Database, provider: &mut ProviderPublic) -
                 temperature: None,
                 mirror_coding_group_id: None,
                 fast_mode_allowed: None,
+                allow_empty_thinking_signature: None,
             }
         })
         .collect();

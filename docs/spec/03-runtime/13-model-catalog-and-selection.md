@@ -319,6 +319,12 @@ the owner's record for the translated ID, never from the declarers. If owner
 aliases disagree on capabilities or limits, no owner record is borrowed. When
 the owner publishes no matching record, the existing shared catalog matching
 rules still apply.
+For an unanchored relay that still lists `claude-sonnet-4-5` or
+`claude-sonnet-4-5-20250929`, or when a user enters either exact ID on that
+relay, missing metadata falls back to the last reviewed models.dev owner
+record. The fallback applies after current catalog matching (never over an
+owner conflict), supplies no prices or transport, and adds no ID to any
+provider's model list. It remains available after an explicit catalog refresh.
 
 `source: "cache"` reads Host caches and configured bindings without network.
 `source: "refresh"` probes the selected endpoint/account and decorates returned
@@ -456,6 +462,27 @@ An OAuth provider heading uses its non-secret account label when present, so
 duplicate accounts from one vendor remain distinguishable; Composer model rows
 show the configured wire model ID, while a configured alias remains available
 as the compact selected-chip label.
+
+### MirrorCoding model and group menu
+
+Opening the Composer picker with a selected MirrorCoding model enters that
+model's group page. Back returns to the complete model list, which presents
+MirrorCoding as one source and lists each model once. Browsing another model
+does not select a group or edit the previous model's settings.
+
+After choosing a group, its page remains open with the selected model's native
+reasoning slider, Ultra, Fast and applicable Claude cache controls below the
+group list. Reselecting the same model/group preserves manual reasoning,
+Ultra and Fast, including before the first message. Switching model/group
+applies the target reasoning default and resets Ultra/Fast. Image selection
+uses the same group navigation without chat reasoning controls.
+
+Each group card places cache rate, output speed and first-token time above a
+compact strip of 60 minute observations. The strip uses thin 12px bars rather
+than a success-rate label. Green means full availability, orange partial
+availability, red zero availability, and gray no observations. Values come
+from server group detection; hovering reveals each timestamp and metric
+window. See [MirrorCoding account](21-mirrorcoding-account.md).
 
 ## 10. Recent chat model policy
 

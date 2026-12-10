@@ -41,6 +41,8 @@ import {
 } from "./TranscriptMenu";
 import { getExtraMessageAttachments } from "./extra-attachments";
 import { directionAttr } from "../../../lib/text-direction";
+import { CollapsibleUserText } from "./CollapsibleUserText";
+import { TranscriptImageGallery } from "./transcript-image-gallery";
 
 /**
  * The typed form of a Skill or `@agent` invocation (ADR 0346): each validated
@@ -365,7 +367,7 @@ export const MessageRow = memo(function MessageRow({
                 </div>
               </form>
             ) : isUser ? (
-              <>
+              <TranscriptImageGallery>
                 <MessageQuotes quotes={message.quotes} />
                 {directories.paths.length ? (
                   <div className="directory-reference-list">
@@ -375,11 +377,7 @@ export const MessageRow = memo(function MessageRow({
                   </div>
                 ) : null}
                 {directories.text || message.command ? (
-                  <div
-                    className="message-user-text selectable"
-                    data-quote-body={message.id}
-                    dir={userTextDirection}
-                  >
+                  <CollapsibleUserText messageId={message.id} dir={userTextDirection}>
                     {editableUserMessage && message.command ? (
                       <>
                         {message.skillMentions?.length || message.agentMentions?.length ? (
@@ -403,12 +401,12 @@ export const MessageRow = memo(function MessageRow({
                       userParagraphs
                     )}
                     {attachmentChips}
-                  </div>
+                  </CollapsibleUserText>
                 ) : attachmentChips}
-              </>
+              </TranscriptImageGallery>
             ) : (
               <div className="prose-chat">
-                <Markdown source={displayed} />
+                <TranscriptImageGallery><Markdown source={displayed} /></TranscriptImageGallery>
               </div>
             )}
           </div>

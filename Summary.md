@@ -1,3 +1,22 @@
+## 2026-12-10 - Model group selection and compact observations
+
+- Reopen MirrorCoding at the selected model's groups; keep reasoning, Ultra,
+  Fast and Claude cache controls with that selection. Back opens the deduplicated
+  model list. Reselecting the current draft preserves its manual reasoning.
+- Add Main-owned read-only group detection IPC over the existing account
+  transport. Group cards show cache, speed and first-token metrics above 60
+  thin 12px availability bars, without a success-rate label.
+- Refresh while the picker is visible; discard failed and previous-account
+  observations. Preserve catalog, session, billing and credential ownership.
+- Validation: 49 targeted desktop checks and isolated Electron user-path/
+  visual checks pass, including Fast/Ultra, group changes, same-group overrides,
+  failed/recovered reads, Chinese/English and light/dark at 900/480px.
+  Shared/i18n compilation, desktop typecheck, 31 i18n checks, scoped lint,
+  style tokens and documentation checks pass. The fixture reuses installed
+  dependencies and its isolated profile.
+- The companion server branch adds the authenticated read-only endpoint.
+  This is local source delivery; deployment and live-account validation remain.
+
 ## 2026-11-21 - Message context menu and composer screenshots
 
 - Keep selected text and the regular context menu while dismissing floating
@@ -1986,3 +2005,42 @@ results are recorded in docs/releases/0.21.0-beta.5-validation.md.
   in isolated Electron. Verify the NSIS payload with 800 fixture sessions and the
   portable launcher through an actual local-provider chat. Record Windows-only
   qualification and the disabled hosted CI in the prerelease validation report.
+
+## 2026-12-10 - Upstream integration and model group status
+
+- Integrate upstream main `a56209864` (0.25.0-beta.3, Pi 1.8.0) while retaining
+  MirrorCoding routes, Gemini replay, Ultra, mobile sync, side chats and capture.
+- Reopen the chosen model's group page and keep reasoning, Ultra, Fast and
+  Claude cache duration together. Show group metrics above 60 compact bars.
+- Preserve independent delegate lifetimes through upstream permission and
+  history refactors. Carry group routing, quoted queue entries, sync revisions
+  and paginated content limits through the new shared boundaries.
+- Verify production group status through Pi OAuth: HTTP 200, all ten catalog
+  groups matched, 60 minute slots each and a 120-minute cache window.
+- Prepare `0.25.0-beta.3.mc.1` for the user-approved stable channel with Windows
+  x64 and unsigned macOS arm64/x64 packages. Record final checks and publication
+  evidence in the release validation report.
+- Wait for the cancellation fixture's actual startup marker under parallel
+  Windows tests; a cold PowerShell startup may exceed the old one-second window.
+- Adapt user-path fixtures to the upstream font assets, plugin view warmup and
+  update cards. Preserve independent delegates in status assertions and close
+  Vite watchers owned by short-lived settings tests.
+- Align acceptance with the fork's ten recent sessions, reply-font token and
+  draft model selection. Assert rejected project-folder access by its observable
+  host action, and keep frame-dependent Electron fixtures visible on Windows.
+- Count only Desktop sessions when checking screenshot ownership so native Pi
+  discovery does not change the isolated profile's session baseline.
+- Dismiss startup overlays after every isolated cache-test restart and reload.
+- Preserve independent workers in the upstream parent-stop settlement path;
+  parent Stop settles only its own turn, while TaskStop/disposal cancel workers.
+  Reuse the Electron shell fixture for Node-driven mode and Goal acceptance.
+- Apply the same shell boundary to background-completion process acceptance.
+- Align the real-loop parent-stop tests with independent workers in both parent
+  phases, including follow-up admission and explicit disposal cancellation.
+- Remove the stale duplicate File Manager theme CI step; the existing package
+  command runs its renamed `.e2e.mjs` user-path suite.
+- Build Apple Silicon packages on the current standard macOS 26 ARM runner.
+  Manual packaging can select one architecture to reuse completed release
+  artifacts when the other architecture lacks runner capacity.
+- Give the extension OAuth fixture an explicit restorable model binding and
+  select its actual main renderer instead of a warmed plugin surface.

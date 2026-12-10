@@ -1,6 +1,7 @@
 import { IPC } from "@pi-desktop/shared";
 import type { IpcRegistrar } from "../ipc/types";
 import type { MirrorCodingRuntime } from "./runtime";
+import { loadGroupDetection } from "./group-detection";
 
 export function registerMirrorCodingIpc({ registrar, runtime, activeTurns, abort, forgetMobileDevice }: {
   registrar: IpcRegistrar;
@@ -25,6 +26,7 @@ export function registerMirrorCodingIpc({ registrar, runtime, activeTurns, abort
   };
   handle(IPC.invoke.mirrorCodingGetState, async () => { await runtime.account.initialize(); return runtime.account.snapshot(); });
   handle(IPC.invoke.mirrorCodingBenefits, async () => { await runtime.account.initialize(); return runtime.benefits.load(); });
+  handle(IPC.invoke.mirrorCodingGroupDetection, async () => loadGroupDetection(runtime.account));
   handle(IPC.invoke.mirrorCodingCheckIn, async () => { await runtime.account.initialize(); return runtime.benefits.load(true); });
   handle(IPC.invoke.mirrorCodingLogin, async (confirmed) => {
     if (!await prepare(confirmed)) return { confirmationRequired: true };

@@ -198,6 +198,13 @@ pub struct MessageUsage {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct FileLineRange {
+    pub start: u64,
+    pub end: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MessageAttachment {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub local_reference: Option<String>,
@@ -219,6 +226,8 @@ pub struct MessageAttachment {
     /// at that position instead of appending it after the body.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inline_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_range: Option<FileLineRange>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -623,6 +632,9 @@ pub(crate) fn ui_to_record(message: &UiMessage) -> (MessageRecord, Option<String
                 if let Some(inline_path) = &attachment.inline_path {
                     block.insert("inlinePath".into(), json!(inline_path));
                 }
+                if let Some(range) = &attachment.line_range {
+                    block.insert("lineRange".into(), json!(range));
+                }
                 blocks.push(Value::Object(block));
             }
         }
@@ -791,6 +803,9 @@ pub(crate) fn record_to_ui(record: MessageRecord) -> UiMessage {
                     .get("inlinePath")
                     .and_then(|v| v.as_str())
                     .map(str::to_string),
+                line_range: block
+                    .get("lineRange")
+                    .and_then(|value| serde_json::from_value(value.clone()).ok()),
             })
         })
         .collect::<Vec<_>>();
@@ -1031,7 +1046,7 @@ fn cap_record_blocks_for_display(record: &mut MessageRecord, limit: usize) {
     }
 }
 
-fn record_to_ui_for_display(mut record: MessageRecord, limit: usize) -> UiMessage {
+pub(crate) fn record_to_ui_for_display(mut record: MessageRecord, limit: usize) -> UiMessage {
     // Bound the canonical block values before record_to_ui concatenates text
     // blocks or clones tool payloads. This keeps a 50 MB selected line from
     // producing another 50 MB temporary UI string on the host.
@@ -1702,7 +1717,7 @@ pub fn session_mode(db: &Database, id: &str) -> Result<Option<String>> {
 pub(crate) fn session_layout(
     db: &Database,
     session_id: &str,
-) -> Result<transcripts::TranscriptLayout> {
+) -> Result<std::sync::Arc<transcripts::TranscriptLayout>> {
     transcripts::layout::session_layout(db.data_dir(), session_id)
 }
 
@@ -1751,8 +1766,18 @@ pub fn get_session_with_options(
     id: &str,
     options: SessionReadOptions,
 ) -> Result<Option<SessionDetail>> {
+    Ok(get_session_with_snapshot(db, id, options, false, None)?.0)
+}
+
+pub(crate) fn get_session_with_snapshot(
+    db: &Database,
+    id: &str,
+    options: SessionReadOptions,
+    snapshot: bool,
+    expected_revision: Option<&str>,
+) -> Result<(Option<SessionDetail>, Option<String>)> {
     let Some(summary) = session_summary(db, id)? else {
-        return Ok(None);
+        return Ok((None, None));
     };
 
     let bounded = if let Some(raw_limit) = options.message_limit.filter(|limit| *limit > 0) {
@@ -1761,7 +1786,17 @@ pub fn get_session_with_options(
             db.data_dir(),
             id,
             |layout| {
-                let total = layout.message_count();
+                let window = snapshot
+                    .then(|| layout.window_revision(expected_revision))
+                    .transpose()?;
+                let total = window.as_ref().map_or_else(
+                    || layout.message_count(),
+                    |(_, end)| {
+                        layout
+                            .message_offsets
+                            .partition_point(|offset| offset < end)
+                    },
+                );
                 let before = if let Some(message_id) = options.message_around.as_deref() {
                     let Some(position) =
                         transcripts::find_message_position(db.data_dir(), id, layout, message_id)?
@@ -1776,12 +1811,13 @@ pub fn get_session_with_options(
                     }
                 };
                 let start = before.saturating_sub(limit);
-                let read = transcripts::read_transcript_window_with_layout(
+                let read = transcripts::read_transcript_snapshot_window(
                     db.data_dir(),
                     id,
                     layout,
                     start,
                     Some(before.saturating_sub(start)),
+                    window.as_ref().map(|(_, end)| *end),
                 )?;
                 Ok(Some((
                     dedupe_records(read.messages),
@@ -1790,28 +1826,37 @@ pub fn get_session_with_options(
                     Some(start > 0),
                     Some(before as i64),
                     Some(before < total),
+                    window.map(|(revision, _)| revision),
                 )))
             },
         )?)
     } else {
         None
     };
-    let (records, compactions, message_start, has_more_before, message_end, has_more_after) =
-        match bounded {
-            Some(Some(window)) => window,
-            Some(None) => return Ok(None),
-            None => {
-                let read = transcripts::read_transcript_with_compactions(db.data_dir(), id)?;
-                (
-                    dedupe_records(read.messages),
-                    read.compactions,
-                    None,
-                    None,
-                    None,
-                    None,
-                )
-            }
-        };
+    let (
+        records,
+        compactions,
+        message_start,
+        has_more_before,
+        message_end,
+        has_more_after,
+        revision,
+    ) = match bounded {
+        Some(Some(window)) => window,
+        Some(None) => return Ok((None, None)),
+        None => {
+            let read = transcripts::read_transcript_with_compactions(db.data_dir(), id)?;
+            (
+                dedupe_records(read.messages),
+                read.compactions,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+    };
     // Content comes from the transcript file; SQLite only indexes it. A
     // renderer window may additionally request a display cap so a single
     // pasted or tool-produced multi-megabyte message never crosses the UI IPC
@@ -1862,19 +1907,22 @@ pub fn get_session_with_options(
         }),
         None => None,
     };
-    Ok(Some(SessionDetail {
-        sync_revision: session_sync_revision(db, id)?,
-        summary,
-        plan_history,
-        navigation_parent,
-        message_start,
-        message_end,
-        has_more_after,
-        has_more_before,
-        messages,
-        compaction: compactions.last().cloned(),
-        compactions,
-    }))
+    Ok((
+        Some(SessionDetail {
+            sync_revision: session_sync_revision(db, id)?,
+            summary,
+            plan_history,
+            navigation_parent,
+            message_start,
+            message_end,
+            has_more_after,
+            has_more_before,
+            messages,
+            compaction: compactions.last().cloned(),
+            compactions,
+        }),
+        revision,
+    ))
 }
 
 /// Create an independent session from the source session's current canonical
@@ -6205,6 +6253,7 @@ mod tests {
         );
         user.attachments = Some(vec![MessageAttachment {
             local_reference: Some("11111111-2222-4333-8444-555555555555".into()),
+            line_range: None,
             kind: "file".into(),
             name: "large.bin".into(),
             reference: "/synthetic/large.bin".into(),
@@ -6223,16 +6272,30 @@ mod tests {
         let db = test_db();
         let session = create_session(&db, None, None, None, None, None).unwrap();
         let mut user = user_msg("image-1", "这是什么", "2025-05-01T00:00:00Z");
-        user.attachments = Some(vec![MessageAttachment {
-            local_reference: None,
-            kind: "image".into(),
-            name: "image.png".into(),
-            reference: "attachments/abc123".into(),
-            mime_type: Some("image/png".into()),
-            size: Some(42),
-            text: None,
-            inline_path: Some("@/scratch/pasted/image.png".into()),
-        }]);
+        user.attachments = Some(vec![
+            MessageAttachment {
+                local_reference: None,
+                kind: "image".into(),
+                name: "image.png".into(),
+                reference: "attachments/abc123".into(),
+                mime_type: Some("image/png".into()),
+                size: Some(42),
+                text: None,
+                inline_path: Some("@/scratch/pasted/image.png".into()),
+                line_range: None,
+            },
+            MessageAttachment {
+                local_reference: None,
+                kind: "file".into(),
+                name: "gpt.py".into(),
+                reference: "/project/src/gpt.py".into(),
+                mime_type: None,
+                size: None,
+                text: None,
+                inline_path: Some("/project/src/gpt.py (85:86)".into()),
+                line_range: Some(FileLineRange { start: 85, end: 86 }),
+            },
+        ]);
 
         append_message(&db, &session.id, &user, None).unwrap();
 
@@ -6250,6 +6313,7 @@ mod tests {
         assert_eq!(blocks[1]["ref"], "attachments/abc123");
         assert_eq!(blocks[1]["inlinePath"], "@/scratch/pasted/image.png");
         assert!(blocks[1].get("data").is_none());
+        assert_eq!(blocks[2]["lineRange"], json!({ "start": 85, "end": 86 }));
     }
 
     #[test]

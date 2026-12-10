@@ -664,7 +664,7 @@ test("the project's other folders are not an escape hatch", async (t) => {
     "notes.txt": "notes",
   });
   const stranger = makeWorkspace({ "notes.txt": "not a project folder" });
-  const { runtime, audits } = await harness(t, {
+  const { runtime, audits, opened } = await harness(t, {
     id: "fs.folders.guards",
     permissions: ["fs.read"],
     fs: { read: { root: "workspace", scope: ["docs/**", "docs"] } },
@@ -695,14 +695,18 @@ test("the project's other folders are not an escape hatch", async (t) => {
     /never readable by plugins/,
   );
   // A folder this project did not register is not a group folder.
-  await refused(
-    t,
+  await assert.rejects(
     runtime.invokePanelBridge("fs.folders.guards", "fs.openDefault", {
       path: join(stranger, "notes.txt"),
     }),
-    "INVALID_ARGUMENT",
-    /path escapes the plugin's root/,
+    (error) => {
+      // POSIX leading slashes are workspace-relative in the file API; that
+      // spelling is missing, while Windows drive paths fail containment.
+      assert.ok(["INVALID_ARGUMENT", "NOT_FOUND"].includes(error.code));
+      return true;
+    },
   );
+  assert.deepEqual(opened, [realpathSync(join(other, "docs/a.md"))]);
   assert.ok(
     audits.some((entry) => entry.api === "fs.read" && entry.ok === false),
     "a refused action is audited",

@@ -62,7 +62,7 @@ try {
   }, 60000, "isolated Desktop debugger");
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   const context = browser.contexts()[0];
-  page = context.pages().find(page => page.url().includes("index.html") && !page.url().includes("surface=")) || await context.waitForEvent("page");
+  page = context.pages().find(page => page.url().includes("/renderer/index.html") && !page.url().includes("surface=")) || await context.waitForEvent("page");
   page.setDefaultTimeout(45000);
   const invoke = (key, ...args) => page.evaluate(async ({ key, args }) => {
     const result = await window.piDesktop.invoke(window.piDesktop.channels.invoke[key], ...args);
@@ -70,10 +70,8 @@ try {
     return result.data;
   }, { key, args });
   await page.locator('.composer-input[contenteditable="true"]').waitFor({ timeout: 60000 });
-  const guide = page.locator('[data-surface="startup-guide"]');
-  await guide.waitFor();
-  await guide.getByRole("button", { name: "Skip", exact: true }).first().click();
-  await guide.waitFor({ state: "hidden" });
+  await page.evaluate(() => window.__PI_DESKTOP__.skipStartupOverlays());
+  await page.locator('.update-cards-layer').waitFor({ state: "hidden" });
   const images = () => {
     const path = join(scratch, "data", "scratch");
     return existsSync(path) ? readdirSync(path, { recursive: true }).filter(name => name.endsWith(".png")).map(name => join(path, name)) : [];
@@ -99,18 +97,19 @@ try {
     await invoke("windowControl", { action: "toggleMaximize" });
     await waitFor(async () => (await invoke("windowControl", { action: "getState" })).maximized, 5000, "maximized fixture window");
     const button = page.locator(".composer-dock").first().getByRole("button", { name: "Screenshot", exact: true });
-    const beforeHome = (await invoke("sessionList")).sessions.length;
+    const desktopSessions = async () => (await invoke("sessionList")).sessions.filter(session => session.source !== "pi-native");
+    const beforeHome = (await desktopSessions()).length;
     assert.equal(beforeHome, 0);
     let overlay = await openCapture(button);
     await overlay.keyboard.down("Escape");
     await waitFor(() => overlays().length === 0, 5000, "home capture cancellation");
     await page.keyboard.up("Escape");
-    assert.equal((await invoke("sessionList")).sessions.length, beforeHome, "cancelling on Home creates no session");
+    assert.equal((await desktopSessions()).length, beforeHome, "cancelling on Home creates no session");
     overlay = await openCapture(button);
     await overlay.mouse.move(300, 180); await overlay.mouse.down();
     await overlay.mouse.move(500, 300); await overlay.mouse.up();
     await editor.locator('.composer-chip[data-image]').waitFor();
-    assert.equal((await invoke("sessionList")).sessions.length, beforeHome + 1, "accepted Home screenshot gets a durable owner");
+    assert.equal((await desktopSessions()).length, beforeHome + 1, "accepted Home screenshot gets a durable owner");
     assert.equal(images().length, 1);
     assert.equal(requests.length, 0);
     console.log("PASS Home screenshot cancellation and attachment without sending");

@@ -257,6 +257,9 @@ pub struct ModelBinding {
     /// Model-level wire protocol override.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_style: Option<String>,
+    /// Whether unsigned Anthropic thinking blocks may be replayed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_empty_thinking_signature: Option<bool>,
 }
 
 impl Eq for ModelBinding {}

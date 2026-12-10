@@ -47,6 +47,16 @@ vendor-account Providers keep their existing storage and request paths.
   retained group rows; renderer model menus keep the group rows as the
   selectable route identities and hide the projection from duplicate choices.
 
+## Amendment: group observations (2026-12-10)
+
+Group choice now includes the server's existing availability, cache and latency
+observations. A narrow read-only IPC delegates the authenticated request to
+the existing Main account transport; the renderer receives only typed metrics.
+Reusing the server controller preserves website filtering and avoids a second
+probe or credential path. Selection and stored routing remain independent of
+observation failures. The server endpoint must be deployed with the client
+feature for live metrics.
+
 ## Validation
 
 Rust provider tests cover account projection, model-setting propagation and

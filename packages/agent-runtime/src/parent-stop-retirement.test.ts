@@ -67,7 +67,7 @@ function fixture(call = vi.fn(async (_method: string, _params?: any): Promise<an
     onEvent: (event) => events.push(event),
   });
   runtimes.push(runtime);
-  return { runtime, internal: runtime as any };
+  return { runtime };
 }
 beforeEach(() => { transport.mockReset().mockImplementation(finalResponse); });
 afterEach(async () => {
@@ -86,12 +86,12 @@ async function promptly<T>(promise: Promise<T>): Promise<T> {
   }
 }
 
-describe("Parent Stop waits for every delegate", () => {
+describe("Parent Stop preserves independent delegates", () => {
   it.each(["waiting-model", "waiting-subagents"] as const)(
-    "aborts every child and waits for their retirement while the parent is %s",
+    "settles the parent and admits follow-up while both workers continue from %s",
     async (phase) => {
       const streams = new Map<string, { signal?: AbortSignal; finish: () => void }>();
-      const { runtime, internal } = fixture();
+      const { runtime } = fixture();
       let parentRequests = 0;
       transport.mockImplementation((_model, context, options) => {
         const isParent = context.messages.some((message) => message.role === "user" && JSON.stringify(message.content).includes("Start both workers."));
@@ -120,25 +120,29 @@ describe("Parent Stop waits for every delegate", () => {
           expect(parentRequests).toBe(2);
           expect(streams.size).toBe(phase === "waiting-model" ? 3 : 2);
         });
-        let acknowledged = false;
+        const children = [...streams.entries()].filter(([key]) => key !== "parent").map(([, stream]) => stream);
         const cancellation = runtime.abort();
         expect(runtime.abort()).toBe(cancellation);
-        stopping = cancellation.then(() => { acknowledged = true; });
-        expect([...streams.values()].every((stream) => stream.signal?.aborted)).toBe(true);
+        stopping = cancellation;
+        if (phase === "waiting-model") {
+          expect(streams.get("parent")?.signal?.aborted).toBe(true);
+          expect(runtime.getStatus().isRunning).toBe(true);
+          await expect(runtime.prompt("Too soon.")).rejects.toMatchObject({ errorCode: "AGENT_BUSY" });
+        }
+        expect(children.every((stream) => !stream.signal?.aborted)).toBe(true);
         streams.get("parent")?.finish();
-        const children = [...streams.entries()].filter(([key]) => key !== "parent").map(([, stream]) => stream);
-        children[0].finish();
-        await vi.waitFor(() => expect(internal.runningDelegations()).toHaveLength(1));
-        expect(runtime.getStatus().isRunning).toBe(true);
-        expect(acknowledged).toBe(false);
-        await expect(runtime.prompt("Too soon.")).rejects.toMatchObject({ errorCode: "AGENT_BUSY" });
-        children[1].finish();
         await promptly(Promise.all([running, stopping]));
-        expect(runtime.getStatus().isRunning).toBe(false);
-        expect(internal.runningDelegations()).toHaveLength(0);
+        expect(runtime.getStatus()).toMatchObject({ isRunning: false, backgroundDelegations: 2 });
         expect(parentRequests).toBe(2);
         transport.mockImplementation(finalResponse);
-        await promptly(runtime.prompt("Safe follow-up."));
+        await promptly(runtime.prompt("Safe follow-up while the workers continue."));
+        expect(runtime.getStatus()).toMatchObject({ isRunning: false, backgroundDelegations: 2 });
+        expect(children.every((stream) => !stream.signal?.aborted)).toBe(true);
+
+        await runtime.dispose();
+        expect(children.every((stream) => stream.signal?.aborted)).toBe(true);
+        for (const child of children) child.finish();
+        await vi.waitFor(() => expect(runtime.getStatus().backgroundDelegations).toBeUndefined());
       } finally {
         for (const stream of streams.values()) stream.finish();
         await promptly(Promise.allSettled([running, stopping ?? runtime.abort()]));

@@ -4,6 +4,13 @@
 - Date: 2026-09-06
 - Related: D328, ADR 0089, ADR 0119, ADR 0129, GitHub #44 follow-on
 
+Fork amendment (2026-12-10): parent Stop and parent completion preserve
+independent workers. Stop waits only for the parent turn to settle, allowing
+follow-up while workers continue. Explicit TaskStop and runtime disposal cancel
+workers. The current behavior is specified in
+[`ultra-collaboration`](../spec/03-runtime/ultra-collaboration.md); the original
+decision below records the upstream lifetime policy.
+
 ## Context
 
 ADR 0089 made `Task` non-blocking and told the parent to converge before ending

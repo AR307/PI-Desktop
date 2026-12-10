@@ -107,6 +107,25 @@ Anthropic, Gemini order. Model names never grant an endpoint. This replaces the
 original IDs, user reasoning parameters and group identity remain unchanged.
 No request-time protocol, model or group substitution is allowed.
 
+## Group observations
+
+`mirrorCodingGroupDetection` is a read-only IPC operation. Electron Main uses
+the existing account transport to call `GET /api/pi-desktop/group-detection`
+and validates the response once before returning typed observations. Access
+tokens remain in Main. The server uses Pi authorization and its existing
+group-detection controller, including current-user group filtering.
+
+The renderer reads observations while the group picker is open, refreshes
+every minute while visible and on focus, and stops on close. Account changes
+discard previous-account observations. Failed reads clear displayed metrics;
+gray bars, em dashes and existing status tooltips represent missing data.
+Selection remains available independently of detection requests.
+
+Cache rate uses the server-configured window. Output speed and first-token
+time cover the last hour; 60 chronological minute samples form the compact
+availability strip. The client neither probes models nor changes catalog,
+session, account or billing state.
+
 ## Fast requests
 
 Fast is a per-session next-turn preference, off for new sessions. Rust stores

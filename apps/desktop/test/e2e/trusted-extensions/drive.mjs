@@ -96,7 +96,13 @@ async function waitForReply(sessionId, userText) {
 
 await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "0" } });
 await tool("pi_project_open", { path: project });
-const created = await tool("pi_session_create", { title: "ext e2e", projectPath: project, mode: "agent" });
+const fixtureProviders = await invoke("providers/list");
+const fixtureProvider = fixtureProviders.providers.find((provider) => provider.name === "E2E stub");
+if (!fixtureProvider) throw new Error("Missing seeded E2E provider");
+const created = await tool("pi_session_create", {
+  title: "ext e2e", projectPath: project, mode: "agent",
+  providerId: fixtureProvider.id, modelId: "stub-1",
+});
 const sessionId = created?.session?.id ?? created?.id;
 check("session created", !!sessionId, sessionId);
 

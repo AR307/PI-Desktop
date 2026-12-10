@@ -224,7 +224,7 @@ try {
       try {
         target = (await (await fetch("http://127.0.0.1:" + port + "/json/list")).json()).find(
           (e) =>
-            e.type === "page" && e.url.includes("index.html") && !e.url.includes("plugin-launcher"),
+            e.type === "page" && e.url.includes("/renderer/index.html") && !e.url.includes("plugin-launcher"),
         );
         return !!target;
       } catch {
@@ -288,7 +288,7 @@ try {
   };
   const click = async (selector) => {
     if (!browser?.isConnected()) browser = await chromium.connectOverCDP("http://127.0.0.1:" + port);
-    const page = browser.contexts()[0].pages().find((page) => page.url().includes("index.html") && !page.url().includes("plugin-launcher"));
+    const page = browser.contexts()[0].pages().find((page) => page.url().includes("/renderer/index.html") && !page.url().includes("plugin-launcher"));
     assert.ok(page, "isolated Desktop page is available");
     await page.locator(selector).first().click({ timeout: 10000 });
   };
@@ -356,9 +356,7 @@ try {
     45000,
     "composer ready",
   );
-  await waitFor(() => evaluate("!!document.querySelector('[data-surface=startup-guide]')"), 15000, "fresh-profile startup guide");
-  await click(".startup-guide-header button");
-  await waitFor(() => evaluate("!document.querySelector('[data-surface=startup-guide]')"), 5000, "startup guide dismissed");
+  await evaluate("window.__PI_DESKTOP__.skipStartupOverlays()");
   await type(mainInput, "INITIAL_CONTEXT");
   await key("Enter", 13);
   await waitFor(
@@ -1203,7 +1201,7 @@ try {
       try {
         target = (await (await fetch("http://127.0.0.1:" + port + "/json/list")).json()).find(
           (e) =>
-            e.type === "page" && e.url.includes("index.html") && !e.url.includes("plugin-launcher"),
+            e.type === "page" && e.url.includes("/renderer/index.html") && !e.url.includes("plugin-launcher"),
         );
         return !!target;
       } catch {
@@ -1250,6 +1248,7 @@ try {
     30000,
     "compact preference reload",
   );
+  await evaluate("window.__PI_DESKTOP__.skipStartupOverlays()");
   await click('[data-sidebar-session-row="' + parent.id + '"]');
   await waitFor(() => evaluate("!!document.querySelector('[data-quote-body] p')"), 10000, "compact parent opened");
   await waitFor(() => evaluate("[...document.querySelectorAll('.thread-wrap')].filter(e=>e.getClientRects().length).every(e=>e.dataset.transcriptSettling!=='true')"), 15000, "compact transcript settled");

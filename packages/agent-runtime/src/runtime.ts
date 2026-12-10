@@ -24,9 +24,11 @@ import { TOOL_ACTIVATION_SECTION, toolDeclarationPolicy, toolActivationSection, 
 import { orderSystemRows, SystemTranscriptJournal } from "./system-transcript-journal.js";
 import { planWorkspaceRequiredResult } from "./plan-workspace-error.js";
 import { accountModelStream } from "./request-usage.js";
+import { IdleCacheWarming } from "./idle-cache-warming.js";
 import { modeToolDenial, retainModeToolDeclaration, withModeExecutionGuard } from "./mode-tool-access.js";
 import { restoreHostedSearchReplay } from "./hosted-search-replay.js";
 import { requestExtensionUi } from "./extensions/ui-request.js";
+import { waitForOperation } from "./extensions/operation.js";
 import { readLocalRequestErrorDetails } from "./local-request-errors.js";
 import { isValidToolCall, recoverMalformedToolCalls } from "./tool-call-recovery.js";
 import { textToolCallDiagnostic } from "./text-tool-call.js";
@@ -40,14 +42,20 @@ import { scheduledToolParameters, scheduledToolDescriptions } from "./scheduled-
 import { withPiFileOpToolNames } from "./pi-file-ops.js";
 import { IMAGE_TOOL_DESCRIPTIONS, IMAGE_TOOL_PARAMETERS } from "./image-tools.js";
 import { remoteMutationIdentity } from "./remote-workspace.js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import {
   settledDelegationMessage,
   taskMessageSnapshot,
 } from "./delegation-message.js";
+import { composeDelegateBrief, delegationUserPrompt, literalDelegationUserPrompt, readDelegationUserPrompt, validateUserRequest, type DelegationUserPrompt } from "./delegation-brief.js";
+import { DelegationInbox, MAX_DELEGATE_INSTRUCTION_CHARS, type QueuedInstruction } from "./delegation-instructions.js";
+import { approveRoleModelChange } from "./delegation-model-approval.js";
+import { canResumeDelegation, delegationModelSelection, delegationPolicyHash, matchesDelegationModel, scopedWriteMetadata, selectDelegationTools, thinkingForDelegationModel, type DelegationModelSelection, type DelegationPolicy } from "./delegation-policy.js";
+import { parseWriteScope, sameWriteScope } from "./delegation-scope.js";
 import {
   Agent,
+  runToolCall,
   type AgentContext,
   type AgentEvent,
   type AgentLoopTurnUpdate,
@@ -62,7 +70,9 @@ import {
 } from "@earendil-works/pi-agent-core";
 import {
   cleanupSessionResources,
+  getCacheWarmingRequestOptions,
   isContextOverflow,
+  normalizeContext,
   getCurrentTools,
   getToolStateChanges,
   toToolDeclaration,
@@ -142,6 +152,7 @@ import {
   normalizeAskToolOption,
   normalizeSubagentName,
   proposalKindForMode,
+  SUBAGENT_THINKING_LEVELS,
   resolveSubagentToolNames,
   splitInlineContent,
   subagentModelKey,
@@ -235,6 +246,8 @@ import {
 } from "./context-budget.js";
 import { PathMutex } from "./path-lock.js";
 import { DelegationChainRegistry } from "./delegation-chain.js";
+import { retainedTailForContext } from "./checkpoint-retained-tail.js";
+import { readArchivedTaskRows } from "./session-history-archive.js";
 import {
   extractReadFiles,
   isReadOnlyToolName,
@@ -258,6 +271,7 @@ import {
   MAX_SUBAGENT_REPORT_CHARS,
   SubagentRun,
   SUBAGENT_LIST_TOOL_NAME,
+  SUBAGENT_SEND_TOOL_NAME,
   SUBAGENT_STOP_TOOL_NAME,
   SUBAGENT_TOOL_NAME,
   SUBAGENT_WAIT_TOOL_NAME,
@@ -276,6 +290,10 @@ import {
   type ModeGateRunResult,
 } from "./modes/complete-stage-tool.js";
 import { createHostModeArtifactReader } from "./modes/mode-artifact-reader.js";
+import {
+  GOAL_CHECKPOINT_TOOL_NAME,
+  createGoalCheckpointTool,
+} from "./modes/goal-checkpoint-tool.js";
 import type { ModeArtifactReader } from "./modes/stage-brief.js";
 import { agentThinkingLevel, clampThinkingLevel, omitThinkingModel } from "./thinking-level.js";
 import {
@@ -285,7 +303,9 @@ import {
 } from "./reasoning-replay.js";
 import { genericModelConfig, visionFromModelConfig } from "./model-capabilities.js";
 import type { ProjectInstructions } from "./project-instructions.js";
+import { matchesCacheWarmingInstructions } from "./cache-warming-instructions.js";
 import { projectInstructionsPrompt } from "./project-instructions-prompt.js";
+import { ProjectInstructionUpdates } from "./project-instruction-updates.js";
 import type { CustomSystemPrompt } from "./custom-system-prompt.js";
 import { projectMemoryPrompt } from "./project-memory-prompt.js";
 import {
@@ -317,13 +337,13 @@ import {
 import {
   CHECKPOINT_TRUNCATION_MARKER,
   COMPACTION_RETAINED_TAIL_SHAPE,
-  replayRetainedTail,
   selectRecentTail,
 } from "./compaction-tail.js";
 import {
   mergeProviderHeaders,
   providerHeadersEqual,
   withProviderHeaders,
+  withProviderHeadersFetch,
 } from "./provider-headers.js";
 import {
   captureProviderResponse,
@@ -347,12 +367,19 @@ import {
 
 import { rebuildNodeNetworkTransport } from "./node-proxy.js";
 import {
+  rejectConflictingAliasedParams,
+  requireAliasedParams,
+  TOOL_PARAM_ALIASES,
+} from "./tool-param-aliases.js";
+import {
   createProviderTransportHealth,
   explainsProviderFetchFailure,
   withProviderFetchFailure,
   type ProviderFetchFailure,
   type ProviderTransportHealth,
 } from "./provider-transport-recovery.js";
+
+import { fileLineLabel, MAX_FILE_LINE_REFERENCES, parseFileLineRange } from "@pi-desktop/shared";
 
 export type { RuntimeProviderConfig } from "./provider-binding.js";
 
@@ -366,12 +393,15 @@ export type RuntimePromptAttachment = Omit<AgentPromptAttachment, "kind"> & {
   data?: string;
   /** Bounded excerpt of a referenced conversation (`kind: "session"`). */
   text?: string;
+  /** Set by the runtime when an explicit line reference could not be read. */
+  fileReferenceError?: "blocked" | "failed";
 };
 
 export type RuntimePrompt = {
   /** Supplied only by the host-owned notification queue. */
   delegationNotification?: boolean;
   text: string;
+  cacheWarmingEligible?: boolean;
   /** Trusted Main delivery, already recorded as a tool row. */
   backgroundCompletion?: UiMessage;
   /** Explicit user selection, resolved against the host-provided tool catalog. */
@@ -393,9 +423,21 @@ export type RuntimePrompt = {
  * from the provider request would be context the user never got.
  */
 function promptText(input: RuntimePrompt): string {
-  const references = (input.attachments ?? [])
+  const attachments = input.attachments ?? [];
+  const sessions = attachments
+    .filter(attachment => attachment.kind === "session")
     .map((attachment) => sessionReferenceBlock(attachment))
     .filter((block): block is string => block !== null);
+  const fileLines = attachments.filter(attachment => attachment.lineRange && attachment.text !== undefined)
+    .slice(0, MAX_FILE_LINE_REFERENCES)
+    .map(attachment => {
+      const source = escapeAttribute(fileLineLabel(attachment.path, attachment.lineRange!));
+      const text = attachment.text!.replaceAll("<", "&lt;");
+      return attachment.fileReferenceError
+        ? `<file_reference_error source="${source}" status="${attachment.fileReferenceError}">\n${text}\n</file_reference_error>`
+        : `<file_lines source="${source}">\n${text}\n</file_lines>`;
+    });
+  const references = [...sessions, ...fileLines];
   const text = references.length
     ? `${input.text}\n\n${references.join("\n\n")}`.trim()
     : input.text;
@@ -460,6 +502,7 @@ function runtimeAttachmentFromMessage(
     // Recorded placement: the message content names this image at that spot, so
     // the restored prompt keeps the block there too.
     ...(attachment.inlinePath ? { inlinePath: attachment.inlinePath } : {}),
+    ...(attachment.lineRange ? { lineRange: attachment.lineRange } : {}),
     ...(data ? { data } : {}),
   };
 }
@@ -637,6 +680,10 @@ export type DelegationRecord = {
   /** `toolCallId`s of this run's calls that have not ended yet: dropped when the
    * run settles, so an aborted call cannot pin its captured arguments. */
   pendingToolCallIds?: Set<string>;
+  policy?: DelegationPolicy;
+  modelSelection?: DelegationModelSelection;
+  instructions?: DelegationInbox;
+  appendInstruction?: (instruction: QueuedInstruction) => boolean;
 };
 
 
@@ -672,7 +719,21 @@ function delegationSummary(record: DelegationRecord): Record<string, unknown> {
     ...(record.modelChangedFrom
       ? { modelChangedFrom: record.modelChangedFrom }
       : {}),
+    ...(record.policy ? { delegationPolicy: record.policy } : {}),
+    ...(record.modelSelection ? { delegationModel: record.modelSelection } : {}),
+    ...delegationInstructionDetails(record),
   };
+}
+
+function delegationInstructionDetails(record: DelegationRecord) {
+  const instructions = record.instructions?.snapshot();
+  // Details carry ids for the client; the tool's text tells the model what happened.
+  return instructions && Object.values(instructions).some((ids) => ids.length) ? { instructions } : {};
+}
+
+function delegationInstructionNote(record: DelegationRecord): string {
+  const { instructions } = delegationInstructionDetails(record);
+  return instructions ? `Instructions: ${instructions.queued.length} queued, ${instructions.delivered.length} delivered, ${instructions.undelivered.length} undelivered.` : "";
 }
 
 function elapsedSeconds(record: DelegationRecord, now = Date.now()): number {
@@ -1021,6 +1082,7 @@ const CODEMODE_EXCLUDED_TOOL_NAMES: ReadonlySet<string> = new Set([
   SUBAGENT_WAIT_TOOL_NAME,
   SUBAGENT_LIST_TOOL_NAME,
   SUBAGENT_STOP_TOOL_NAME,
+  SUBAGENT_SEND_TOOL_NAME,
 ]);
 /** Tools the read-only contract level may execute, besides plan-safe plugins. */
 const CONTRACT_ALLOWED_TOOL_NAMES = new Set([...CONTRACT_CORE_TOOL_NAMES, CONTEXT_COMPACTION_TOOL_NAME]);
@@ -1141,8 +1203,12 @@ export type AgentRuntimeOptions = {
   history?: UiMessage[];
   initialContext?: AgentMessage[];
   sideChatState?: SideChatRuntimeState;
+  /** Restore overflow is explicit and must checkpoint before a model request. */
+  /** Older delegation history remains on disk until a task tool needs it. */
+  archivedHistory?: boolean;
   /** Latest host-owned checkpoint used only to rebuild model context. */
   compaction?: ContextCompactionRecord;
+  checkpointAnchorIndex?: number;
   compactionSettings?: ContextCompactionSettings;
   /**
    * Which compaction family to use. Tests set it explicitly; production reads
@@ -1327,46 +1393,6 @@ type CheckpointBuildFailure = {
 
 type CheckpointBuild = CheckpointBuildSuccess | CheckpointBuildFailure;
 
-function compactionRetentionMode(details: unknown): CompactionRetentionMode {
-  // Checkpoints written before the task-boundary fix did not record whether
-  // their retained users belonged to an in-progress turn. Treat those
-  // records as active, but still reduce them to one latest user message so a
-  // restart cannot restore a sequence of executable-looking old requests.
-  return isRecord(details) && details.retainedTailMode === "completed_turn"
-    ? "completed_turn"
-    : "active_turn";
-}
-
-/**
- * The messages a stored checkpoint replays as real context after its summary.
- *
- * A checkpoint that recorded {@link COMPACTION_RETAINED_TAIL_SHAPE} keeps the
- * whole window it stored: it is a failed compaction's only record of the range
- * behind it, so narrowing the tail back to one user message would reinstate
- * exactly the amnesia the window fixes (#827). Records written before that
- * marker existed — and every successful checkpoint — keep the older
- * normalization: at most the latest user message, and none at all once the turn
- * is complete, so a restart cannot restore a sequence of executable-looking old
- * requests.
- */
-function retainedTailForContext(
-  value: unknown,
-  details?: unknown,
-): AgentMessage[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  if (
-    isRecord(details) &&
-    details.retainedTailShape === COMPACTION_RETAINED_TAIL_SHAPE
-  ) {
-    return replayRetainedTail(value) ?? [];
-  }
-  const messages = value
-    .filter(isRecord)
-    .filter((message) => message.role === "user") as unknown as AgentMessage[];
-  if (compactionRetentionMode(details) === "completed_turn") return [];
-  const latestUser = messages.at(-1);
-  return latestUser ? [latestUser] : [];
-}
 
 function safeJson(value: unknown): string {
   try {
@@ -1385,32 +1411,6 @@ const MAX_COMMAND_TIMEOUT_SECONDS = 21_600;
  * clamps to {@link MAX_COMMAND_TIMEOUT_SECONDS} (D273 / D329).
  */
 const MAX_ACCEPTED_COMMAND_TIMEOUT = 100_000_000;
-/**
- * Argument names models reach for instead of ours, mapped to the canonical
- * name. Every strong model has `file_path`/`query` burned in from pretraining
- * and sends them regardless of what the schema says, so the schema accepts both
- * spellings and {@link normalizeToolParams} folds the alias away before the
- * host sees the call (D273). Weaker models — issue #454 pinned longcat 2.0 —
- * reach for `filepath` / `filename` / `filePath` / `file` instead; folding
- * those the same way rescues the turn before the model gives up on the tool
- * and silently falls back to Bash.
- */
-const PATH_ARG_ALIASES = {
-  file_path: "path",
-  filepath: "path",
-  filePath: "path",
-  filename: "path",
-  fileName: "path",
-  file: "path",
-} as const;
-const TOOL_PARAM_ALIASES: Record<string, Record<string, string>> = {
-  Read: { ...PATH_ARG_ALIASES },
-  Write: { ...PATH_ARG_ALIASES },
-  Edit: { ...PATH_ARG_ALIASES },
-  BrowserPreview: { ...PATH_ARG_ALIASES },
-  Glob: { query: "pattern" },
-  Grep: { query: "pattern" },
-};
 const TOOL_OUTPUT_UPDATE_THROTTLE_MS = 100;
 const READ_ONLY_CORE_TOOLS = new Set(["Read", "Glob", "Grep"]);
 /**
@@ -1485,7 +1485,7 @@ function commandShellToolDescription(
     shellSyntaxGuidance(shell),
     `The session scratch directory variable is ${shellScratchVariable(shell)}.`,
     `An optional timeout from 1 to ${MAX_COMMAND_TIMEOUT_SECONDS} seconds may be supplied; without it, the command defaults to a 60-second timeout.`,
-    `Set runInBackground: true for long-lived processes the user needs after the turn ends (dev servers, watchers, builds). A background call returns a backgroundTaskId immediately, survives turn aborts and timeouts, and its output is visible in the composer's running-tasks bar. In Agent mode on supported local Hosts, use TaskList to find it, TaskWait with its job reference to read results, and TaskStop with that reference to stop it. By default, background completion does not automatically resume the model. If notifyOnExit is available in the schema, it may arrange completion-triggered continuation for finite tests/builds.`,
+    `In a local Agent session, ordinary Bash can return a running job after a short wait. Do independent work if useful, then use TaskWait with the job reference before relying on the exit code or any files the command produces. The command keeps its original time limit. Set runInBackground: true for long-lived processes the user needs after the turn ends (dev servers, watchers, builds). A background call returns a backgroundTaskId immediately, survives turn aborts and timeouts, and its output is visible in the composer's running-tasks bar. In Agent mode on supported local Hosts, use TaskList to find it, TaskWait with its job reference to read results, and TaskStop with that reference to stop it. By default, background completion does not automatically resume the model. If notifyOnExit is available in the schema, it may arrange completion-triggered continuation for finite tests/builds.`,
     ...(formattedScratch ? [`The session scratch directory is ${formattedScratch}.`] : []),
   ].join(" ");
 }
@@ -1504,38 +1504,6 @@ function aliasParam(canonical: string) {
   return Type.Optional(
     Type.String({ description: `Alias for \`${canonical}\`.` }),
   );
-}
-
-/**
- * Fails a call that named neither the canonical argument nor its alias. Without
- * this the now-optional canonical argument would reach the host as `undefined`
- * and surface as a confusing host-side error instead of a schema one.
- */
-function requireAliasedParams(toolName: string, params: unknown): void {
-  const aliases = TOOL_PARAM_ALIASES[toolName];
-  if (!aliases || !isRecord(params)) return;
-  for (const canonical of new Set(Object.values(aliases))) {
-    if (params[canonical] !== undefined) continue;
-    // A weaker model that keeps hitting this error gives up on the tool and
-    // silently switches to Bash (issue #454). Naming the accepted spellings and
-    // showing a minimal example lets the next call self-correct instead of the
-    // whole turn falling back to shell.
-    const acceptedAliases = Object.keys(aliases).filter(
-      (alias) => aliases[alias] === canonical,
-    );
-    const aliasHint =
-      acceptedAliases.length > 0
-        ? ` (the alias${acceptedAliases.length > 1 ? "es" : ""} ${acceptedAliases
-            .map((name) => `\`${name}\``)
-            .join(", ")} ${acceptedAliases.length > 1 ? "are" : "is"} also accepted)`
-        : "";
-    throw Object.assign(
-      new Error(
-        `Invalid arguments for ${toolName}: \`${canonical}\` is required${aliasHint}. Example: {"${canonical}": "..."}.`,
-      ),
-      { errorCode: "INVALID_ARGUMENT" },
-    );
-  }
 }
 
 /**
@@ -1562,8 +1530,9 @@ function normalizeToolParams(toolName: string, params: unknown): unknown {
   const next = { ...params };
   for (const alias of aliased) {
     const canonical = aliases![alias];
-    // The canonical spelling wins if a call carries both; either way the alias
-    // is dropped so the host and the transcript never see it.
+    // Differing spellings were rejected by rejectConflictingAliasedParams
+    // before execution; either way the alias is dropped so the host and the
+    // transcript never see it.
     if (next[canonical] === undefined) next[canonical] = next[alias];
     delete next[alias];
   }
@@ -1905,6 +1874,34 @@ export function isolatedWorkspaceGuidance(): string {
 }
 
 export class DesktopAgentRuntime {
+  private readonly idleCacheWarming = new IdleCacheWarming((waiting) =>
+    !this.disposed && !this.runCancelled && !this.turnHadError &&
+    (waiting ? this.agentActivity?.phase === "waiting-subagents" : !this.getStatus().isRunning)
+  );
+  private cacheWarmingEnabled = false;
+  private cacheWarmingTurnId?: string;
+  private cacheWarmingAttempt = 0;
+
+  setCacheWarmingForeground(foreground: boolean): void {
+    this.idleCacheWarming.setForeground(foreground);
+  }
+
+  setCacheWarmingEnabled(enabled: boolean): void {
+    if (this.cacheWarmingEnabled === enabled) return;
+    this.cacheWarmingEnabled = enabled;
+    if (!enabled) this.invalidateCacheWarming();
+  }
+
+  setCacheWarmingWaitAllowed(allowed: boolean): void {
+    this.idleCacheWarming.setWaitingAllowed(allowed);
+  }
+
+  invalidateCacheWarming(providerId?: string): void {
+    if (providerId !== undefined && providerId !== this.provider.id) return;
+    this.cacheWarmingAttempt++;
+    this.cacheWarmingTurnId = undefined;
+    this.idleCacheWarming.clear();
+  }
   private agent: Agent;
   private models: Models;
   private model: Model<Api>;
@@ -1955,9 +1952,13 @@ export class DesktopAgentRuntime {
   private delegations = new Map<string, DelegationRecord>();
   /** Resumable chains rebuilt from the transcript and updated as Task settles. */
   private readonly delegationChains = new DelegationChainRegistry();
+  private readonly preparingDelegateWorktrees = new Set<string>();
+  private delegationPrompt?: () => Promise<DelegationUserPrompt | undefined>;
   /** Transcript rows used to rebuild a resumed delegate's context (ADR 0279):
    * the seed history at launch plus every row this session's delegates emit. */
   private readonly transcriptHistory: UiMessage[];
+  private archivedHistory = false;
+  private archiveLoad?: Promise<void>;
   /** Row ids already in `transcriptHistory` from live delegate events, so a
    * retried stream appends once. */
   private readonly appendedDelegationRowIds = new Set<string>();
@@ -1983,14 +1984,13 @@ export class DesktopAgentRuntime {
   /** A wake turn is queued and not yet consumed; further settlements ride it
    * instead of queueing their own (D628). Reset when any turn starts. */
   private queuedDelegationWake = false;
-  /**
-   * Permission scope of the delegate currently executing one tool call,
-   * keyed by tool call id (ADR 0089). The host reads it on `tools.execute` and
-   * resolves the delegate's permission under it instead of the session mode.
-   */
-  private delegatePermissionScopes = new Map<string, SubagentPermission>();
-  /** Worktree key of the delegate executing one tool call (ADR 0329). */
-  private delegateWorktrees = new Map<string, string>();
+  /** Provider call ids are not unique across sibling agents. Keep all
+   * authorization metadata local to the executor, never keyed by such ids. */
+  private readonly delegateExecution = new AsyncLocalStorage<{
+    owner: string; permission: SubagentPermission; worktreeKey?: string; writeScope?: readonly string[];
+    /** The turn that started the delegate; its Host permission ceiling governs the delegate's calls. */
+    turnId?: string;
+  }>();
   /** Serializes same-path mutations across the parent and its delegates. */
   private writeLocks = new PathMutex();
   /** Orders one parallel batch's calls by the resources they claim. */
@@ -2011,8 +2011,9 @@ export class DesktopAgentRuntime {
   /** Set only for an isolated session; see `RuntimeConfig.workspaceRoot`. */
   private workspaceRoot?: string;
   private commandShell: CommandShellOption;
-  private baseProjectInstructions?: ProjectInstructions;
+  /** The chain in the system prompt; later chains arrive as tool-result updates. */
   private projectInstructions?: ProjectInstructions;
+  private projectInstructionUpdates = new ProjectInstructionUpdates();
   /** Weak argument identity binds preparation to the exact validated call, without retained IDs. */
   private preparedPathToolArgs = new WeakMap<object, unknown>();
   private builtinTools = new WeakSet<AgentTool>();
@@ -2102,6 +2103,7 @@ export class DesktopAgentRuntime {
   private progressTurnRerunAttempted = false;
   private progressTurnRerunInProgress = false;
   private suppressProgressTurnRunEnd = false;
+  private bashYieldCalls = new Set<string>();
   private activeToolCalls = new Map<
     string,
     { toolName: string; args: unknown; startedAt: number }
@@ -2120,8 +2122,6 @@ export class DesktopAgentRuntime {
   private mutationFailureCounts = new Map<string, number>();
   /** `<failure key> <error code>` pairs that already spent their free retry. */
   private mutationRecoveryGraces = new Set<string>();
-  /** Tool-call ownership keeps concurrent delegates' mutation budgets apart. */
-  private mutationOwners = new Map<string, string>();
   /** Why the recovery guard ended the turn, pending its visible error row. */
   private pendingMutationTermination?: {
     kind: "edit" | "patch-command";
@@ -2135,13 +2135,14 @@ export class DesktopAgentRuntime {
   private readonly systemJournal = new SystemTranscriptJournal();
   private composedSections: Record<string, string> = {};
   private activeCompaction?: ContextCompactionRecord;
+  private readonly restoredCheckpointAnchor?: { checkpointId: string; entryId: string };
   private compactionEnabled: boolean;
   private readonly compactionStrategy: CompactionStrategy;
   private pendingUserMessageId?: string;
   private acceptingSteering = false;
   private steeringContinuation = false;
   private steeringWaitAbort?: AbortController;
-  private pendingSteering = new Map<AgentMessage, { id: string; toolNames: string[] }>();
+  private pendingSteering = new Map<AgentMessage, { id: string; toolNames: string[]; delegationPrompt?: DelegationUserPrompt }>();
   private pendingOverflow = false;
   private overflowRecoveryAttempted = false;
   private overflowRecoveryInProgress = false;
@@ -2172,6 +2173,7 @@ export class DesktopAgentRuntime {
    */
   private activeToolAborts = new Set<() => void>();
   private readonly steeringToolAborts = new Map<string, () => void>();
+  private fileLineReadCalls = new Map<string, { blocked: boolean }>();
   private hostCloseUnsubscribe?: () => void;
   private turnSubagentUsage?: MessageUsage;
   private compactionRequestShape?: CompactionRequestShape;
@@ -2226,8 +2228,8 @@ export class DesktopAgentRuntime {
     // Remote workspaces are never isolated (ADR 0329).
     this.workspaceRoot = opts.remoteWorkspace ? undefined : opts.workspaceRoot?.trim() || undefined;
     this.customSystemPrompt = opts.customSystemPrompt;
-    this.baseProjectInstructions = opts.projectInstructions;
     this.projectInstructions = opts.projectInstructions;
+    this.projectInstructionUpdates.reset(opts.projectInstructions);
     this.projectMemory = opts.projectMemory?.trim() || undefined;
     this.compactionEnabled = compactionEnabled(opts.compactionSettings);
     this.compactionStrategy = resolveCompactionStrategy(opts.compactionStrategy);
@@ -2239,9 +2241,21 @@ export class DesktopAgentRuntime {
     this.models = models;
 
     this.transcriptHistory = [...(opts.history ?? [])];
+    this.archivedHistory = opts.archivedHistory === true;
+    let entryHistory = this.transcriptHistory;
+    let boundaryId = opts.compaction?.throughMessageId;
+    if (opts.compaction && opts.checkpointAnchorIndex !== undefined) {
+      // Keep the real row ID available for the live prompt or completion.
+      boundaryId = randomUUID();
+      this.restoredCheckpointAnchor = { checkpointId: opts.compaction.id, entryId: boundaryId };
+      entryHistory = [...entryHistory];
+      entryHistory.splice(opts.checkpointAnchorIndex, 0, {
+        id: boundaryId, role: "assistant", content: "", createdAt: opts.compaction.createdAt, status: "complete",
+      });
+    }
     this.fullEntries = opts.sideChatState?.entries ?? (opts.initialContext ? opts.initialContext.map((message, index) => ({
       type: "message" as const, id: "inherited-" + index, seq: index, parentId: index ? "inherited-" + (index - 1) : null, timestamp: timestampMs(message.timestamp), message,
-    })) : this.historyToEntries(this.transcriptHistory, opts.compaction?.throughMessageId));
+    })) : this.historyToEntries(entryHistory, boundaryId));
     // Inherited system declarations are context only, not new child records.
     if (opts.initialContext || opts.sideChatState) {
       for (const entry of this.fullEntries) this.systemJournal.remember(entry.message, entry.id);
@@ -2260,7 +2274,7 @@ export class DesktopAgentRuntime {
       // Visibility rules.
       "Before each tool batch, briefly state its purpose. Keep the user informed during long work. The final response must state the outcome, verification, and remaining blockers. Never claim actions or checks you did not perform.",
       // File-reference formatting.
-      "File references: when citing a real local file, use a Markdown link with a short label and the exact absolute path as its target, e.g. [file.ts](/workspace/src/file.ts:42). Add only a starting line (:line or :line:column) when useful; do not use ranges or GitHub #L anchors. Wrap destinations containing spaces in angle brackets. Do not wrap links in backticks or use file://, vscode://, or https:// for local files. Link only to existing files in the accessible workspace; mention unavailable or other-repository files as code text.",
+      "File references: when citing a real local file, use a Markdown link with a short label and the exact absolute path as its target, e.g. [file.ts](/workspace/src/file.ts:42). Add only a starting line (:line or :line:column) when useful; do not use ranges or GitHub #L anchors. Wrap destinations containing spaces in angle brackets. Do not wrap links in backticks or use file://, vscode://, or https:// for local files. Link only to existing files in the accessible workspace; mention unavailable or other-repository files as code text. A link shows as a file chip; to display an image in the chat instead, put ! before the link and leave out the line, e.g. ![login page](/workspace/shots/login.png). Images display only as PNG, JPEG, GIF, WebP, SVG, BMP, ICO, or AVIF files of at most 5 MB in the workspace or the session scratch directory, so save or copy them there first; https image URLs display too. Show an image when the user asks about or to see one; otherwise only when seeing it helps, next to the text it illustrates.",
       // Delegation guidance is composed per turn so Ultra changes stay coherent.
       // Editing workflow.
       `Editing workflow: inside the advertised workspace, use Edit for small, uniquely anchored changes and Write for new files or intentional whole-file rewrites. Never modify the same path concurrently. Do not use shell apply_patch, git apply, patch, or hand-edited unified-diff files. On failure, diagnose the cause, refresh content or anchors with Read or a complete tool-provided reveal when needed, and correct the payload before retrying. After three failed edit attempts on the same path in one user turn, stop editing that path, report the exact error, and continue unblocked work. For an authorized worktree outside the advertised workspace, use a guarded, deterministic Bash edit that aborts on unexpected content, then verify the diff.`,
@@ -2320,6 +2334,11 @@ export class DesktopAgentRuntime {
         // justified a rebuild does not carry into the next request (issue #234).
         this.providerFetchFailure = undefined;
         this.providerTransportHealth.reset();
+        const copilotHeaders = copilotRequestHeaders(this.provider, context);
+        const providerHeaders = mergeProviderHeaders(
+          copilotHeaders,
+          this.provider.headers,
+        );
         const requestOptions: SimpleStreamOptions = withProviderHeaders(
           withOpenCodeSessionHeaders(
             {
@@ -2330,8 +2349,8 @@ export class DesktopAgentRuntime {
                 : {}),
               maxRetries: PROVIDER_REQUEST_MAX_RETRIES,
               sessionId: this.sessionId,
-              // pi-ai only exposes onResponse after a request succeeds. Capture the
-              // failed response separately so a 429 can honor Retry-After headers,
+              // Not every pi-ai adapter reports failed responses to onResponse. Capture
+              // them at fetch so a 429 can honor Retry-After headers on every API,
               // and capture the transport cause of a rejection while the original
               // Error still exists (issue #234).
               fetch: providerRequestFetch(
@@ -2366,26 +2385,25 @@ export class DesktopAgentRuntime {
               sessionId: this.sessionId,
             },
           ),
-          mergeProviderHeaders(
-            copilotRequestHeaders(this.provider, context),
-            this.provider.headers,
-          ),
+          providerHeaders,
           m.api,
         );
+        const baseOptions = withCodexCacheableInstructions(requestOptions, m);
+        const sessionAffinity = {
+          provider: this.provider,
+          api: m.api,
+          baseUrl: m.baseUrl,
+          sessionId: this.sessionId,
+        };
+        let extensionReplacedPayload = false;
         // Only main turns ask for the priority tier: subagents, compaction and
         // one-shot requests build their own options and keep the default.
         const hookedOptions = withFastModeOptions(
           withSessionAffinityOptions(
-            withMirrorCodingFast(this.withExtensionProviderHooks(
-              withCodexCacheableInstructions(requestOptions, m),
-              m,
-            ), this.provider),
-            {
-              provider: this.provider,
-              api: m.api,
-              baseUrl: m.baseUrl,
-              sessionId: this.sessionId,
-            },
+            withMirrorCodingFast(this.withExtensionProviderHooks(baseOptions, m, () => {
+              extensionReplacedPayload = true;
+            }), this.provider),
+            sessionAffinity,
           ),
           m.api,
           this.fastMode,
@@ -2403,7 +2421,12 @@ export class DesktopAgentRuntime {
           maxTokens: clampOutputToContext(m, requestContext, hookedOptions.maxTokens),
         };
         const usageTurnId = this.turnId;
-        const openAttempt = (retryOptions: SimpleStreamOptions, input = requestContext) => {
+        const readPluginContext = opts.readPluginModelContext;
+        const openAttempt = (retryOptions: SimpleStreamOptions, input = requestContext,
+          pluginContextCanChange = readPluginContext !== undefined) => {
+          const startedAt = Date.now();
+          const attempt = ++this.cacheWarmingAttempt;
+          this.idleCacheWarming.clear();
           // Each network attempt owns its idle clock and abort signal.
           const stallAbort = new AbortController();
           const timedOptions = {
@@ -2423,9 +2446,61 @@ export class DesktopAgentRuntime {
               nativeCost: this.provider.modelConfig?.nativeCost,
               onUsage: (usage) => this.emit({ type: "usage", usage }, usageTurnId),
             });
+          const idleEligible = this.idleCacheWarming.isForeground;
+          if (usageTurnId && usageTurnId === this.cacheWarmingTurnId &&
+              (idleEligible || this.cacheWarmingEnabled) &&
+              input === requestContext && !m.webSearch && !copilotHeaders && m.provider !== "github-copilot") {
+            const model = this.thinkingLevel === "omit" ? omitThinkingModel(m) : m;
+            const omitThinking = this.thinkingLevel === "omit";
+            const messageCount = this.agent.state.messages.length;
+            const prefix = !pluginContextCanChange && !this.hasOpaqueCachePrefixHooks()
+              ? this.cacheWarmingPrefix(messageCount) : undefined;
+            const canResume = () => prefix !== undefined && !this.hasOpaqueCachePrefixHooks() &&
+              prefix === this.cacheWarmingPrefix(messageCount);
+            const foregroundRevision = this.idleCacheWarming.foregroundRevision;
+            const replayOptions = {
+              ...retryOptions,
+              fetch: withProviderHeadersFetch(
+                providerRequestFetch(m.api, options?.fetch, this.provider.authKind),
+                providerHeaders,
+              ),
+              // Keep the adapter's payload shaping without replaying extension hooks
+              // or a retry's output-limit repair.
+              onPayload: withSessionAffinityOptions(baseOptions, sessionAffinity).onPayload,
+              onResponse: undefined,
+            };
+            void stream.result().then((result) => {
+              if (extensionReplacedPayload || this.disposed || this.runCancelled ||
+                  attempt !== this.cacheWarmingAttempt) return;
+              this.idleCacheWarming.remember({
+                model, options: replayOptions, startedAt, result, foregroundRevision, idleEligible,
+                canResume,
+                oauth: this.provider.authKind === OAUTH_AUTH_KIND,
+                metered: this.provider.authKind !== OAUTH_AUTH_KIND &&
+                  this.provider.authKind !== "none" && this.provider.modelConfig?.nativeCost !== undefined &&
+                  /^(?:https:\/\/api\.anthropic\.com|https:\/\/api\.openai\.com)(?:\/v1)?\/?$/.test(model.baseUrl),
+                refresh: async (signal, deadline, checkPrefix) => {
+                  if (checkPrefix) {
+                    if (!await this.cacheWarmingInstructionSourcesMatch() || !canResume()) {
+                      throw new Error("Cache warming prefix changed");
+                    }
+                    if (Date.now() >= deadline) throw new Error("Cache warming deadline passed");
+                    signal.throwIfAborted();
+                  }
+                  const refreshOptions = getCacheWarmingRequestOptions(replayOptions, signal);
+                  return accountModelStream(model, () => omitThinking
+                    ? this.models.stream(model, input, refreshOptions)
+                    : this.models.streamSimple(model, input, refreshOptions), {
+                    providerId: this.provider.id,
+                    nativeCost: this.provider.modelConfig?.nativeCost,
+                    onUsage: (usage) => this.emit({ type: "usage", usage }, usageTurnId),
+                  }).result();
+                },
+              });
+            }).catch(() => undefined);
+          }
           return withStreamIdleTimeout(stream, m, streamIdleTimeoutMs(), () => stallAbort.abort());
         };
-        const readPluginContext = opts.readPluginModelContext;
         const retryStream = createProviderRetryStream(
           m,
           requestContext,
@@ -2433,16 +2508,16 @@ export class DesktopAgentRuntime {
           readPluginContext && usageTurnId && this.activeTurnSettlements.has(usageTurnId)
             ? async (retryOptions) => {
                 const signal = retryOptions.signal;
-                const contributions = await readPluginContext({
+                const pluginContext = await readPluginContext({
                   sessionId: this.sessionId, turnId: usageTurnId,
                   modelKey: `${this.provider.id}/${m.id}`,
                 }, signal).catch(() => undefined);
                 signal?.throwIfAborted();
                 const messages = this.turnId === usageTurnId && !this.runCancelled
-                  ? withPluginModelContext(requestContext.messages, contributions)
+                  ? withPluginModelContext(requestContext.messages, pluginContext?.contributions)
                   : requestContext.messages;
                 return openAttempt(retryOptions, messages === requestContext.messages
-                  ? requestContext : { ...requestContext, messages });
+                  ? requestContext : { ...requestContext, messages }, pluginContext?.hasProviders !== false);
               }
             : openAttempt,
           {
@@ -2476,9 +2551,7 @@ export class DesktopAgentRuntime {
             sessionId: this.sessionId, turnId: this.turnId, message,
           });
         });
-        return alignRetainedReasoningIdentity(
-          convertToLlm(this.dropDuplicateToolCalls(messages)), this.reasoningReplayIdentity(),
-        );
+        return this.modelRequestMessages(this.dropDuplicateToolCalls(messages));
       },
       prepareRequest: ({ context }) => this.prepareToolDeclarations(context),
       // Extensions see every provider request, including the first one of a
@@ -2486,7 +2559,7 @@ export class DesktopAgentRuntime {
       transformContext: (messages) => this.extensionContext(messages),
       prepareNextTurnWithContext: (context, signal) =>
         this.prepareNextTurn(context, signal),
-      afterToolCall: async (context) => this.afterToolCall(context),
+      afterToolCall: async (context) => this.projectInstructionUpdates.deliver(context, await this.afterToolCall(context)),
       initialState: {
         model,
         tools: [],
@@ -2578,12 +2651,14 @@ export class DesktopAgentRuntime {
   setMode(mode: Mode, definition?: ModeDefinition): void {
     if (this.disposed) throw new Error("runtime disposed");
     const kind = proposalKindForMode(mode);
+    const previousMode = this.mode;
     const planningState: PlanningState = kind ? "planning" : "inactive";
     const details = kind ? { kind } : {};
     if (!this.modeState.setMode(mode, definition)) {
       this.setPlanningState(planningState, details);
       return;
     }
+    if (this.mode !== previousMode || !this.modeState.isAgentLevel()) this.abortRunningDelegations();
     this.activeDeferredToolNames.clear();
     this.rebuildToolCatalog();
     this.restoreDeferredToolsFromContext();
@@ -2693,6 +2768,44 @@ export class DesktopAgentRuntime {
     return this.agentUsesTranscriptSystemMessages()
       ? systemPromptContent(this.agent.state.messages)
       : this.agent.state.systemPrompt;
+  }
+
+  private cacheWarmingPrefix(messageCount: number): string | undefined {
+    const model = this.agent.state.model;
+    if (!model || this.agent.state.messages.length < messageCount) return;
+    try {
+      // The reply is outside the original request. Rebuild only its input,
+      // without persisting transcript rows or running extension hooks.
+      const messages = this.agent.state.messages.slice(0, messageCount);
+      const context = requestTranscript(model, normalizeContext({
+        messages: this.modelRequestMessages(dedupeToolCallMessages(messages).messages),
+      }));
+      const tools = this.declaredTools().map(toToolDeclaration);
+      return createHash("sha256").update(JSON.stringify([
+        this.provider.id, this.provider.authKind, model.provider, model.id, model.api, model.baseUrl, model.compat,
+        this.agent.state.systemPrompt, context, tools,
+      ])).digest("hex");
+    } catch {
+      return undefined;
+    }
+  }
+
+  private cacheWarmingInstructionSourcesMatch(): Promise<boolean> {
+    if (this.remoteWorkspace) return Promise.resolve(false);
+    const root = this.workspaceRoot ?? this.projectPath;
+    return matchesCacheWarmingInstructions(
+      root, undefined, this.projectPath, this.projectInstructions, this.customSystemPrompt,
+    );
+  }
+
+  private modelRequestMessages(messages: AgentMessage[]): ReturnType<typeof convertToLlm> {
+    return alignRetainedReasoningIdentity(convertToLlm(messages), this.reasoningReplayIdentity());
+  }
+
+  private hasOpaqueCachePrefixHooks(): boolean {
+    const runner = this.extensionRunner;
+    return runner !== undefined && (runner.hasHandlers("before_agent_start") || runner.hasHandlers("context") ||
+      runner.hasHandlers("before_provider_headers") || runner.hasHandlers("before_provider_request"));
   }
 
   private composeSystemPrompt(): string {
@@ -2866,12 +2979,10 @@ export class DesktopAgentRuntime {
     if (this.deferredToolNames.has(context.toolCall.name) && !this.activeDeferredToolNames.has(context.toolCall.name)) {
       return { block: true, reason: `Call ${TOOL_SEARCH_NAME} to activate ${context.toolCall.name} before using it. A tool declaration does not grant execution permission.` };
     }
-    const toolCalls = (context.assistantMessage.content as Array<{ type?: string }>).filter(
-      (block) => block.type === "toolCall",
-    );
+    const toolCalls = context.assistantMessage.content.filter((block) => block.type === "toolCall");
     const transition = MODE_TRANSITION_TOOL_NAMES.has(context.toolCall.name);
     const transitionInBatch = toolCalls.some((block) =>
-      MODE_TRANSITION_TOOL_NAMES.has((block as { name?: string }).name ?? ""),
+      MODE_TRANSITION_TOOL_NAMES.has(block.name),
     );
     if (transitionInBatch && toolCalls.length !== 1) {
       return {
@@ -2886,7 +2997,15 @@ export class DesktopAgentRuntime {
       const blocked = await this.extensionToolCall(context);
       if (blocked?.block) return blocked;
       await this.preparePathToolCall(context);
-      await this.registerBatchCall(context);
+      // Composer prefetches run serially outside the assistant's tool batches.
+      if (!this.fileLineReadCalls.has(context.toolCall.id)) await this.registerBatchCall(context);
+      // A later tool in the same model response may depend on Bash finishing.
+      // Yield only when the next action can see and respond to the running job.
+      if (context.toolCall.name === "Bash" && this.mode === "agent"
+          && !this.remoteWorkspace && !this.delegateToolCalls.has(context.toolCall.id)
+          && toolCalls.at(-1)?.id === context.toolCall.id) {
+        this.bashYieldCalls.add(context.toolCall.id);
+      }
       return undefined;
     }
     const enterKind = enterToolKind(context.toolCall.name);
@@ -2994,7 +3113,7 @@ export class DesktopAgentRuntime {
       ["thinkingLevel", this.thinkingLevel === clampThinkingLevel(config.provider, config.thinkingLevel)],
       ["pluginTools", current === next],
       ["commandShell", safeJson(this.commandShell) === safeJson(config.commandShell)],
-      ["projectInstructions", safeJson(this.baseProjectInstructions ?? null) === safeJson(config.projectInstructions ?? null)],
+      ["projectInstructions", safeJson(this.projectInstructions ?? null) === safeJson(config.projectInstructions ?? null)],
       // Editing SYSTEM.md / APPEND_SYSTEM.md retires the runtime so the next
       // prompt recomposes from the fresh content.
       ["customSystemPrompt", safeJson(this.customSystemPrompt ?? null) === safeJson(config.customSystemPrompt ?? null)],
@@ -3361,6 +3480,13 @@ export class DesktopAgentRuntime {
       // have no issuing assistant call to attach to (ADR codemode-sandbox-boundary).
       if (m.nestedParentToolCallId) continue;
       const timestamp = Date.parse(m.createdAt) || Date.now();
+      if (m.id === this.restoredCheckpointAnchor?.entryId) {
+        append(m.id, {
+          role: "assistant", content: [], api, provider: this.model.provider, model: this.model.id,
+          usage: usageToPi(undefined), stopReason: "stop", timestamp,
+        });
+        continue;
+      }
       if (m.role === "system" && m.modelSystem) {
         // An update recorded while a tool ran sits between the call and its
         // result. It keeps the carrier: Pi holds the update until the results
@@ -3513,15 +3639,18 @@ export class DesktopAgentRuntime {
     if (isRecord(checkpoint.details) && checkpoint.details.systemMessageJson) {
       this.systemJournal.rememberCheckpoint(checkpoint.details.systemMessageJson);
     }
+    const anchorId = this.restoredCheckpointAnchor?.checkpointId === checkpoint.id
+      ? this.restoredCheckpointAnchor.entryId
+      : checkpoint.throughMessageId;
     const throughIndex = entries.findIndex(
-      (entry) => entry.id === checkpoint.throughMessageId,
+      (entry) => entry.id === anchorId,
     );
     if (throughIndex < 0) return entries;
     const compactionEntry: CompactionEntry = {
       type: "compaction",
       id: checkpoint.id,
       seq: throughIndex + 1,
-      parentId: checkpoint.throughMessageId,
+      parentId: anchorId,
       timestamp: timestampMs(checkpoint.createdAt),
       summary: checkpoint.summary,
       tokensBefore: checkpoint.tokensBefore,
@@ -3760,6 +3889,10 @@ export class DesktopAgentRuntime {
               )
           : undefined;
         const isBash = toolName === "Bash";
+        const yieldAfterInitialWait = isBash && this.bashYieldCalls.delete(toolCallId)
+          && !this.delegateToolCalls.has(toolCallId)
+          && !this.modeGateCalls.has(toolCallId)
+          && !(isRecord(params) && (params.runInBackground === true || isPatchCommand(params.command)));
         const timeoutMs = isBash ? commandTimeoutMs(params) : undefined;
         let progress = "";
         let progressDirty = false;
@@ -3881,6 +4014,7 @@ export class DesktopAgentRuntime {
             errorCode: "TOOL_ABORTED",
           });
         }
+        const delegate = this.delegateExecution.getStore();
         if (signal) {
           signal.addEventListener("abort", abort, { once: true });
         }
@@ -3888,7 +4022,7 @@ export class DesktopAgentRuntime {
         // Remote cancellation only acknowledges the request, not the remote
         // operation's settlement. Keep waiting for those calls instead.
         if (!this.remoteWorkspace && (isBash || canAbandonWait) &&
-            this.activeToolCalls.has(toolCallId) && !this.delegateToolCalls.has(toolCallId) &&
+            this.activeToolCalls.has(toolCallId) && !delegate &&
             !(isBash && isRecord(params) && params.runInBackground === true)) {
           this.steeringToolAborts.set(toolCallId, steeringAbort);
           if (this.pendingSteering.size) steeringAbort();
@@ -3912,10 +4046,11 @@ export class DesktopAgentRuntime {
               denied?: boolean;
             }>("tools.execute", {
               sessionId: this.sessionId,
-              turnId: this.turnId,
+              turnId: delegate?.turnId ?? this.turnId,
               toolCallId,
               toolName,
               args: params,
+              ...(this.fileLineReadCalls.has(toolCallId) ? { workspaceOnly: true } : {}),
               ...(this.batchPlanner.ticket(toolCallId) ? { fileBatchTicket: this.batchPlanner.ticket(toolCallId) } : {}),
               mode: this.mode,
               // A staged mode's `run` exit gate (ADR mode-definitions): the
@@ -3929,6 +4064,7 @@ export class DesktopAgentRuntime {
                     expectedCommandShellId: this.commandShell.id,
                     expectedCommandShellDialect: this.commandShell.dialect,
                     timeoutMs,
+                    ...(yieldAfterInitialWait ? { yieldAfterInitialWait } : {}),
                     ...(isRecord(params) && params.runInBackground === true
                       ? { runInBackground: true }
                       : {}),
@@ -3950,17 +4086,9 @@ export class DesktopAgentRuntime {
                     };
                   })()
                 : {}),
-              // A delegate's tool call carries its definition's permission
-              // scope (ADR 0089); the host resolves the call under that scope
-              // instead of the session mode. Parent calls never carry it.
-              ...(this.delegatePermissionScopes.has(toolCallId)
-                ? { permissionScope: this.delegatePermissionScopes.get(toolCallId) }
-                : {}),
-              // A Write/Edit delegate of an isolated session runs in its own
-              // worktree; host-core resolves the key against its registry.
-              ...(this.delegateWorktrees.has(toolCallId)
-                ? { delegationId: this.delegateWorktrees.get(toolCallId) }
-                : {}),
+              ...(delegate && delegate.permission !== DEFAULT_SUBAGENT_PERMISSION ? { permissionScope: delegate.permission } : {}),
+              ...(delegate?.worktreeKey ? { delegationId: delegate.worktreeKey } : {}),
+              ...scopedWriteMetadata(toolName, delegate?.writeScope),
             });
           // #1767: read-only host work must not keep the user-facing turn open
           // indefinitely. Other tool classes deliberately wait for the Host
@@ -3976,7 +4104,6 @@ export class DesktopAgentRuntime {
           executionFailed = true;
           executionError = error;
         } finally {
-          this.delegatePermissionScopes.delete(toolCallId);
           cleanup(true);
           // cleanup is a no-op once the abort path has run, so the grace timer
           // it armed is released here instead.
@@ -4013,6 +4140,10 @@ export class DesktopAgentRuntime {
         if (executionFailed) throw executionError;
         if (!result) throw new Error("tool execution returned no result");
         const recordParams = isRecord(params) ? params : undefined;
+        const fileLineRead = this.fileLineReadCalls.get(toolCallId);
+        if (fileLineRead && (result.denied || result.errorCode === "PERMISSION_DENIED")) {
+          fileLineRead.blocked = true;
+        }
         const failedToolExecution = !result.ok && result.denied !== true;
         const failedEditPath =
           toolName === "Edit" &&
@@ -4024,7 +4155,7 @@ export class DesktopAgentRuntime {
           toolName === "Bash" &&
           failedToolExecution &&
           isPatchCommand(recordParams?.command);
-        const mutationOwner = this.mutationOwners.get(toolCallId);
+        const mutationOwner = delegate?.owner;
         const targetKey = failedEditPath
           ? mutationPath
           : failedPatchCommand
@@ -4232,6 +4363,8 @@ export class DesktopAgentRuntime {
         execute: async (toolCallId, rawParams, signal, onUpdate) => {
           const prepared = typeof rawParams === "object" && rawParams !== null
             && this.preparedPathToolArgs.has(rawParams);
+          // A prepared call was already checked by preparePathToolCall.
+          if (!prepared) rejectConflictingAliasedParams(toolName, rawParams);
           const params = prepared
             ? this.preparedPathToolArgs.get(rawParams as object)
             : normalizeToolParams(toolName, rawParams);
@@ -4245,13 +4378,13 @@ export class DesktopAgentRuntime {
           if (!prepared) await this.loadPathInstructions(toolName, params, this.instructionExecution.getStore());
           if (!this.batchPlanner.supported && PATH_MUTATING_TOOLS.has(toolName)) {
             return this.writeLocks.run(
-              this.pathLockKey(toolCallId, params),
+              this.pathLockKey(params),
               () => run(toolCallId, params, signal, onUpdate),
             );
           }
           if (!this.batchPlanner.supported && toolName === "Read") {
             return this.writeLocks.read(
-              this.pathLockKey(toolCallId, params),
+              this.pathLockKey(params),
               () => run(toolCallId, params, signal, onUpdate),
             );
           }
@@ -4413,11 +4546,16 @@ export class DesktopAgentRuntime {
       ...(this.mode === "agent" ? [this.buildEnterModeTool("plan")] : []),
       ...(this.mode === "plan" ? [this.buildSubmitTool("plan")] : []),
       ...(this.modeState.modeTurn ? [this.buildCompleteStageTool()] : []),
+      // Only the builtin Goal may park its own run: the checkpoint pauses the
+      // run and asks the Host to come back later (issue #1995).
+      ...(this.mode === "goal" && this.modeState.modeTurn
+        ? [this.buildGoalCheckpointTool()]
+        : []),
     ];
     // Job controls are available without subagents. Contract modes retain
     // declarations for history but reject execution before these handlers.
     const subagentTools = [
-      ...(this.subagents.length ? [this.buildSubagentTool()] : []),
+      ...(this.subagents.length ? [this.buildSubagentTool(), this.buildSubagentSendTool()] : []),
       ...buildJobTools({
         wait: this.buildSubagentWaitTool(),
         list: this.buildSubagentListTool(),
@@ -4513,7 +4651,7 @@ export class DesktopAgentRuntime {
   private guardSteeredTool(tool: AgentTool): AgentTool {
     return { ...tool, execute: async (id, args, signal, update) => {
       if (tool.name !== SUBAGENT_WAIT_TOOL_NAME && this.pendingSteering.size &&
-          this.activeToolCalls.has(id) && !this.delegateToolCalls.has(id)) {
+          this.activeToolCalls.has(id) && !this.delegateExecution.getStore()) {
         return { content: [{ type: "text", text: "Skipped because new user input is waiting." }], details: {}, isError: true };
       }
       return tool.execute(id, args, signal, update);
@@ -4626,8 +4764,11 @@ export class DesktopAgentRuntime {
       name === SUBAGENT_WAIT_TOOL_NAME ||
       name === SUBAGENT_LIST_TOOL_NAME ||
       name === SUBAGENT_STOP_TOOL_NAME ||
+      name === SUBAGENT_SEND_TOOL_NAME ||
       // A stage's completion must never hide behind ToolSearch.
       name === COMPLETE_STAGE_TOOL_NAME ||
+      // Parking a goal must not hide behind ToolSearch either.
+      name === GOAL_CHECKPOINT_TOOL_NAME ||
       // Codemode is opt-in; once enabled it is declared up front.
       name === CODEMODE_TOOL_NAME ||
       (this.modeState.isAgentLevel()
@@ -4797,6 +4938,21 @@ export class DesktopAgentRuntime {
     });
   }
 
+  /** `GoalCheckpoint` for the goal run turn this prompt claimed (issue #1995). */
+  private buildGoalCheckpointTool(): AgentTool {
+    return createGoalCheckpointTool({
+      host: this.host,
+      sessionId: this.sessionId,
+      context: () => {
+        const modeTurn = this.modeState.activeTurn;
+        return modeTurn && this.turnId ? { turnId: this.turnId, modeTurn } : undefined;
+      },
+      endTurn: () => {
+        this.gracefulStopRequested = true;
+      },
+    });
+  }
+
   /**
    * A `run` exit gate goes through the same Host `tools.execute` Bash path as
    * the model's own Bash calls, so permission prompting and the shell policy
@@ -4914,19 +5070,19 @@ export class DesktopAgentRuntime {
    */
   private async resolveSubagentModel(
     key: string,
+    fresh = false,
+    signal?: AbortSignal,
   ): Promise<RuntimeProviderConfig | undefined> {
+    if (signal?.aborted) return undefined;
     const grants = this.subagentOverrideProviders;
-    const cached = grants[key];
+    const cached = !fresh && Object.hasOwn(grants, key) ? grants[key] : undefined;
     if (cached) return cached;
     try {
-      const result = await (this.host as any).call(
-        "provider.resolveSubagentModel",
-        { key, sessionId: this.sessionId },
-      );
-      // A late response cannot authorize work in a newer turn or after disposal.
-      if (this.disposed || grants !== this.subagentOverrideProviders) return undefined;
-      if (result && typeof result === "object" && "modelId" in result) {
-        const provider = result as RuntimeProviderConfig;
+      const result = await this.host.call<RuntimeProviderConfig | null>("provider.resolveSubagentModel", { key, sessionId: this.sessionId });
+      // A late response cannot add a grant after its Task call was cancelled.
+      if (signal?.aborted || this.disposed || this.runCancelled || grants !== this.subagentOverrideProviders) return undefined;
+      if (result && typeof result.id === "string" && typeof result.modelId === "string") {
+        const provider = result;
         const pinned = this.subagentProviders[key];
         if (pinned && pinned.id !== provider.id) {
           // Another account's opt-in must use its exact provider-id key.
@@ -4943,7 +5099,7 @@ export class DesktopAgentRuntime {
               providerId: provider.id,
             });
         }
-        grants[key] = provider;
+        if (!fresh) grants[key] = provider;
         return provider;
       }
     } catch (error) {
@@ -5013,10 +5169,8 @@ export class DesktopAgentRuntime {
    * collaboration rules are deliberately left out — a delegate has no user to
    * talk to, and its report format is set by `composeSubagentSystemPrompt`.
    */
-  private subagentGuidance(definition: SubagentDefinition, instructions: ProjectInstructions | null | undefined = this.projectInstructions): string[] {
-    const tools = new Set(
-      resolveSubagentToolNames(definition, [...this.toolCatalog.keys()]),
-    );
+  private subagentGuidance(toolNames: readonly string[], instructions = this.projectInstructions ?? null, scoped = false): string[] {
+    const tools = new Set(toolNames);
     const blocks: string[] = [];
     if (tools.has("Read") || tools.has("Grep") || tools.has("Glob")) {
       blocks.push(
@@ -5031,7 +5185,7 @@ export class DesktopAgentRuntime {
     if (tools.has("Bash")) {
       blocks.push(commandShellGuidance(this.commandShell, this.scratchDir));
     }
-    if (this.scratchDir && (tools.has("Bash") || tools.has("Write"))) {
+    if (!scoped && this.scratchDir && (tools.has("Bash") || tools.has("Write"))) {
       blocks.push(
         `Write temporary and intermediate files into the session scratch directory \`${formatScratchDirForShell(this.commandShell, this.scratchDir)}\` (in Bash: ${shellScratchVariable(this.commandShell)}) using absolute paths, never into the workspace.`,
       );
@@ -5093,7 +5247,7 @@ export class DesktopAgentRuntime {
       case "running":
         return {
           ok: false,
-          message: `Delegation ${error.delegationId} is still running. Call TaskWait to converge with it first, or start a new delegation. Resuming a running delegation is not queued.`,
+          message: `Delegation ${error.delegationId} is still running. Use TaskSend to append a correction or TaskWait to converge. Resuming a running delegation is not queued.`,
         };
       case "not-resumable":
         // Every settled status is resumable (D628), so this only fires for a
@@ -5147,6 +5301,7 @@ export class DesktopAgentRuntime {
   private async resumedChainProvider(
     chain: DelegationChain,
     definition: SubagentDefinition,
+    signal?: AbortSignal,
   ): Promise<RuntimeProviderConfig | undefined> {
     const modelId = chain.latestModelId?.trim().toLowerCase();
     if (!modelId) return undefined;
@@ -5162,7 +5317,7 @@ export class DesktopAgentRuntime {
     if (chain.latestModelKey) {
       const current = `${this.provider.id}/${this.provider.modelId}` === chain.latestModelKey ? this.provider : undefined;
       const keyed = current ?? binding(chain.latestModelKey) ??
-        await this.resolveSubagentModel(chain.latestModelKey).catch(() => undefined);
+        await this.resolveSubagentModel(chain.latestModelKey, false, signal);
       // A known binding must not silently become a different account with the
       // same model id after its grant disappears.
       return matches(keyed) ? keyed : undefined;
@@ -5189,6 +5344,39 @@ export class DesktopAgentRuntime {
       if (sameBinding(candidate)) return key;
     }
     return `${provider.id}/${provider.modelId}`;
+  }
+
+  private delegationOverrideProvider(key: string, fresh = false, signal?: AbortSignal): Promise<RuntimeProviderConfig | undefined> {
+    return !fresh && this.subagentModelKeys.has(key) && Object.hasOwn(this.subagentProviders, key)
+      ? Promise.resolve(this.subagentProviders[key])
+      : this.resolveSubagentModel(key, fresh, signal);
+  }
+
+  private async revalidateDelegationModel(model: DelegationModelSelection, role: SubagentDefinition): Promise<RuntimeProviderConfig | undefined> {
+    let provider: RuntimeProviderConfig | undefined;
+    if (model.source === "pin") {
+      if ([role.model, ...(role.fallbackModels ?? [])].some((pin) => pin && subagentModelKey(pin) === model.key)) {
+        provider = this.subagentProviders[model.key];
+      }
+    } else if (model.source === "session") {
+      provider = this.provider;
+    } else {
+      provider = await this.delegationOverrideProvider(model.key, true);
+    }
+    return matchesDelegationModel(provider, model) ? provider : undefined;
+  }
+
+  private legacyDelegationModelSelection(provider: RuntimeProviderConfig, role: SubagentDefinition): DelegationModelSelection | undefined {
+    const pin = [role.model, ...(role.fallbackModels ?? [])].find((candidate) =>
+      candidate && this.subagentProviders[subagentModelKey(candidate)] === provider,
+    );
+    if (pin) return delegationModelSelection("pin", subagentModelKey(pin), provider);
+    if (provider === this.provider) return delegationModelSelection("session", `${provider.id}/${provider.modelId}`, provider);
+    const key = this.availableSubagentModelKeys().find((candidate) =>
+      (this.subagentProviders[candidate] ?? this.subagentOverrideProviders[candidate]) === provider,
+    );
+    if (key) return delegationModelSelection("override", key, provider);
+    return undefined;
   }
 
   /**
@@ -5248,13 +5436,14 @@ export class DesktopAgentRuntime {
         ...(this.availableSubagentModelKeys().length
           ? [
               "Use the exact listed provider/model key to select both model and channel. Never drop an explicitly requested model/channel after a failure or claim that an inherited model is the requested one. Read the actual binding returned by Task. Only pass `model` when deliberately overriding the definition default with a listed delegation model; otherwise omit it. Repeating the definition's own Default model key, or the exact parent provider/model, selects that binding explicitly without model fallback.",
+              "Only pass `model` to intentionally use a listed delegation model or the session's exact model. Repeating the role's own Default model key keeps the pin. Changing a mode-private role's pinned model requires explicit user confirmation for this Task.",
             ]
           : [
               `No delegation model overrides are configured. ${DELEGATION_DEFAULT_MODEL_GUIDANCE} ${DELEGATION_MODEL_OPT_IN_GUIDANCE}`,
             ]),
-        "`task` is the delegate's only instruction. It cannot see this conversation, and you cannot correct it while it runs, so state the goal, the paths and facts it cannot infer, and exactly what to report back.",
-        "To run delegates concurrently, emit several Task calls in one assistant message. A message that mixes Task with any other tool runs one call at a time. Call TaskStop only to cancel.",
-        "To continue a previous subagent, pass its `resume` id (the `delegationId` returned by Task). Saying \"reuse\" in prose is not enough. Do not pass `model` when resuming; start a new delegation to change models.",
+        "The delegate cannot see this conversation. If the user explicitly names an expert, use that exact role and copy only the relevant, contiguous user text into `userRequest` (required for @expert). Put your paths, assumptions and reporting instructions in `task`, not in `userRequest`. Preserve all user restrictions; report conflicts, and ask for clarification rather than inventing a quote or substituting a role.",
+        "Use `scope.write` on a new Task to enforce a one-off write boundary. It only narrows the role's existing access; tools such as Bash that cannot enforce the boundary are withheld. An empty write list forbids writing; omitting scope keeps existing behavior.",
+        "Make several Task calls in one assistant message to run them concurrently. Use TaskSend for corrections to a running delegate, TaskWait to converge and TaskStop to cancel. For a settled delegate, pass its `resume` delegationId and omit `model`, `thinkingLevel`, and `scope`; its original role and restrictions still apply.",
         `Available subagents:\n${catalog}`,
       ].join("\n\n"),
       parameters: Type.Object({
@@ -5265,6 +5454,10 @@ export class DesktopAgentRuntime {
           description:
             "The complete brief: goal, context the delegate cannot infer, and the exact report you want back.",
         }),
+        userRequest: Type.Optional(Type.String({ description: "Verbatim relevant words from a user message for this exact expert. Required for an explicit @expert. No paraphrases, coordinator instructions, or unrelated messages." })),
+        scope: Type.Optional(Type.Object({
+          write: Type.Array(Type.String(), { description: "File or directory paths the delegate may write under; [] forbids all writes." }),
+        }, { additionalProperties: false, description: "One-off write boundary for a new delegation; omit on resume." })),
         description: Type.Optional(
           Type.String({
             description:
@@ -5277,7 +5470,12 @@ export class DesktopAgentRuntime {
               "Override the delegate's model for this run, e.g. 'anthropic/claude-sonnet-4-20250514'. Omit to use the subagent's default. Repeating the definition's own Default model key is the same as omitting this parameter. Only choose a different override from the available delegation model catalog. Forbidden when `resume` is set.",
           }),
         ),
-        thinkingLevel: Type.Optional(Type.String({ description: "Native thinking level explicitly requested by the user. Ultra defaults each new worker to its own model highest supported level. Resume omission keeps that worker previous level. Never pass ultra." })),
+        thinkingLevel: Type.Optional(
+          Type.Union([...SUBAGENT_THINKING_LEVELS.map((level) => Type.Literal(level))], {
+            description:
+              "Override the delegate's thinking level for this run, e.g. 'high'; use 'omit' to leave the provider default untouched. Omit to inherit from the subagent definition or parent session. Forbidden when `resume` is set.",
+          }),
+        ),
         fast: Type.Optional(Type.Boolean({
           description: "Request MC Fast for this delegation. New runs default to false and never inherit parent Fast. Resume omission retains this delegate’s previous value. Only use true when the resolved model/group advertises Fast.",
         })),
@@ -5293,184 +5491,216 @@ export class DesktopAgentRuntime {
       executionMode: "parallel",
       execute: async (toolCallId, params, signal) => {
         const requested = isRecord(params) ? String(params.agent ?? "") : "";
-        const definition = this.subagents.find(
+        const role = this.subagents.find(
           (candidate) => candidate.name === normalizeSubagentName(requested),
         );
-        if (!definition) {
+        if (!role) {
           return this.subagentToolError(
             toolCallId,
             `Unknown subagent "${requested}". Available: ${names.join(", ")}.`,
           );
         }
-        const task =
-          isRecord(params) && typeof params.task === "string"
-            ? params.task.trim()
-            : "";
-        const resume =
-          isRecord(params) && typeof params.resume === "string"
-            ? params.resume.trim()
-            : "";
-        // Model override: Task.model > definition.model pin > session model.
-        const modelOverride =
-          isRecord(params) && typeof params.model === "string"
-            ? params.model.trim()
-            : "";
-        // Resume keeps the chain's model; a new delegation is the way to switch.
-        if (resume && modelOverride) {
-          return this.subagentToolError(
-            toolCallId,
-            `Resuming a subagent cannot change its model. Omit \`model\` to continue ${resume}, or start a new delegation to pick a different model.`,
-          );
+        const definition = structuredClone(role);
+        const args = isRecord(params) ? params : {};
+        const task = typeof args.task === "string" ? args.task.trim() : "";
+        const resume = typeof args.resume === "string" ? args.resume.trim() : "";
+        const modelOverride = typeof args.model === "string" ? args.model.trim() : "";
+        const thinkingOverride = typeof args.thinkingLevel === "string" ? args.thinkingLevel : undefined;
+        const fail = (message: string) => this.subagentToolError(toolCallId, message);
+        const launchEpoch = this.turnEpoch;
+        const launchMode = this.mode;
+        const promptSource = this.delegationPrompt;
+        const awaitAuthorization = <T>(work: Promise<T>) => signal ? waitForOperation(work, signal) : work;
+        const cancelled = () => signal?.aborted || this.disposed || this.runCancelled || this.turnHadError ||
+          launchEpoch !== this.turnEpoch || this.pendingSteering.size > 0 || this.delegationPrompt !== promptSource;
+        const parentEnded = "The parent turn ended or received new input before delegation could start.";
+        if (cancelled()) return fail(parentEnded);
+        if ((definition.catalogMode && definition.catalogMode !== launchMode) || (definition.modeOwner && definition.modeOwner !== launchMode)) {
+          return fail(`The ${definition.name} role does not belong to the active delegation catalog.`);
         }
-        if (!task) {
-          return this.subagentToolError(
-            toolCallId,
-            `Delegating to ${definition.name} needs a non-empty \`task\` brief.`,
-          );
+        if (!task) return fail(`Delegating to ${definition.name} needs a non-empty \`task\` brief.`);
+        if (resume && modelOverride) return fail("Resuming a subagent cannot change its model. Omit `model` or start a new delegation.");
+        if (args.thinkingLevel !== undefined && (thinkingOverride === undefined || !(SUBAGENT_THINKING_LEVELS as readonly string[]).includes(thinkingOverride))) {
+          return fail(`SUBAGENT_THINKING_UNAVAILABLE: Unknown thinking level "${String(args.thinkingLevel)}". Use one of: ${SUBAGENT_THINKING_LEVELS.join(", ")}.`);
         }
+        if (resume && thinkingOverride !== undefined) return fail("Resuming a subagent cannot change its thinking level. Omit `thinkingLevel` or start a new delegation.");
+        const parsedScope = parseWriteScope(args.scope);
+        if (parsedScope.kind === "invalid") return fail(parsedScope.reason);
+        if (resume || args.userRequest !== undefined) await this.loadArchivedTaskHistory();
+        if (cancelled()) return fail(parentEnded);
+        const resumeLookup = resume ? this.resolveResumeChain(resume, definition.name) : undefined;
+        if (resumeLookup && !resumeLookup.ok) return fail(resumeLookup.message);
+        const resumedChain = resumeLookup?.chain;
+        const prior = resumedChain?.policy;
+        if (resumedChain?.incompleteSnapshot || (resumedChain && !prior && (definition.catalogMode || definition.modeOwner))) {
+          return fail("This delegation has no verifiable role and scope snapshot. Start a new delegation instead.");
+        }
+        if (resume && parsedScope.kind === "scoped" && (!prior || !sameWriteScope(prior.writeScope, parsedScope.entries))) {
+          return fail("Resuming a delegation cannot change its write scope. Omit `scope` to keep its original limits.");
+        }
+        const writeScope = resume ? prior?.writeScope : parsedScope.kind === "scoped" ? parsedScope.entries : undefined;
+        const roleHash = delegationPolicyHash(definition);
+        const selectTools = () => selectDelegationTools({
+          names: resolveSubagentToolNames(definition, [...this.toolCatalog.keys()]).filter(
+            (name) => this.isToolAllowedInMode(name),
+          ), catalog: this.toolCatalog, builtins: this.builtinTools, writeScope,
+          scopedWritesSupported: !this.remoteWorkspace,
+        });
+        const { tools, withheld } = selectTools();
+        const declaredToolNames = tools.map((tool) => tool.name);
+        const policy: DelegationPolicy = {
+          mode: launchMode, roleHash,
+          workspaceHash: delegationPolicyHash([this.projectPath, this.workspaceRoot, this.remoteWorkspace]),
+          toolHash: delegationPolicyHash(tools.map((tool) => [tool.name, this.builtinTools.has(tool), tool.parameters])),
+          toolNames: declaredToolNames,
+          ...(writeScope ? { writeScope } : {}),
+        };
+        if (prior && !canResumeDelegation(prior, policy)) {
+          return fail("The original workspace, mode, role or tools have changed. Do not reuse its context; start a new delegation under the current permissions.");
+        }
+        if (!tools.length) return fail(`The ${definition.name} subagent has no available tool${writeScope ? " within this write scope" : " in this session"}.`);
+
+        let currentPrompt: DelegationUserPrompt | undefined;
+        if (promptSource) {
+          try { currentPrompt = await awaitAuthorization(promptSource()); }
+          catch { return fail(cancelled() ? parentEnded : "Could not verify the current user's delegation request. No work was started."); }
+          if (cancelled()) return fail(parentEnded);
+          if (!currentPrompt) return fail("The current user's delegation request could not be found. No work was started.");
+        }
+        const quote = validateUserRequest({ value: args.userRequest, agent: definition.name, current: currentPrompt, history: this.transcriptHistory });
+        if (!quote.ok) return fail(quote.reason);
+        const brief = composeDelegateBrief({ task, userRequest: quote.userRequest });
+
+        const pinKey = definition.model && subagentModelKey(definition.model);
+        const override = modelOverride && !this.isDefinitionPinOverride(definition, modelOverride) ? modelOverride : undefined;
+        const sessionKey = `${this.provider.id}/${this.provider.modelId}`;
         let provider: RuntimeProviderConfig | undefined;
-        if (modelOverride) {
-          if (this.isDefinitionPinOverride(definition, modelOverride)) {
-            provider = this.subagentProvider(definition);
-            if (!provider) {
-              return this.subagentToolError(
-                toolCallId,
-                `The ${definition.name} subagent pins ${definition.model?.providerId}/${definition.model?.modelId}, which is not configured in PI-Desktop. Restore that model/channel or ask the user before changing the requested delegation.`,
-              );
-            }
-          } else if (this.isSessionModelOverride(modelOverride)) {
-            provider = this.provider;
-          } else {
-            provider = this.subagentModelKeys.has(modelOverride)
-              ? this.subagentProviders[modelOverride]
-              : this.subagentOverrideProviders[modelOverride];
-            if (!provider) {
-              try {
-                provider = await this.resolveSubagentModel(modelOverride);
-              } catch (error) {
-                return this.subagentToolError(toolCallId, error instanceof Error ? error.message : String(error));
-              }
-            }
-          }
-          if (!provider) {
-            const available = this.availableSubagentModelKeys();
-            const hint = available.length
-              ? ` Available: ${available.join(", ")}.`
-              : ` No delegation model overrides are configured. ${DELEGATION_DEFAULT_MODEL_GUIDANCE} ${DELEGATION_MODEL_OPT_IN_GUIDANCE}`;
-            return this.subagentToolError(
-              toolCallId,
-              `Model "${modelOverride}" is not available for delegation.${hint}`,
-            );
-          }
+        let selected: DelegationModelSelection | undefined;
+        let modelChangedFrom: string | undefined;
+        if (resumedChain?.latestModel) {
+          selected = resumedChain.latestModel;
+          provider = await awaitAuthorization(this.revalidateDelegationModel(selected, definition)).catch(() => undefined);
+          if (cancelled()) return fail(parentEnded);
+          if (!provider) return fail("The delegation's recorded model is no longer authorized or available. Start a new delegation to change models.");
+        } else if (resumedChain) {
+          // Legacy transcript rows know only a model id. Preserve the previous
+          // authorization and fallback behavior for legacy global roles.
+          const restored = await awaitAuthorization(this.resumedChainProvider(resumedChain, definition, signal)).catch(() => undefined);
+          if (cancelled()) return fail(parentEnded);
+          if (resumedChain.latestModelId && !restored) return fail("The delegation model is no longer available. Restore its model/group authorization; resume cannot switch models.");
+          provider = restored ?? this.subagentProvider(definition);
+          if (!restored) modelChangedFrom = resumedChain.latestModelId;
+          if (provider) selected = this.legacyDelegationModelSelection(provider, definition);
+        } else if (override && !this.isSessionModelOverride(override)) {
+          provider = await awaitAuthorization(this.delegationOverrideProvider(override, !!definition.modeOwner, signal)).catch(() => undefined);
+          if (cancelled()) return fail(parentEnded);
+          if (provider) selected = delegationModelSelection("override", override, provider);
         } else {
-          provider = this.subagentProvider(definition);
-          if (!provider) {
-            return this.subagentToolError(
-              toolCallId,
-              `The ${definition.name} subagent pins ${definition.model?.providerId}/${definition.model?.modelId}, which is not configured in PI-Desktop. Restore that model/channel or ask the user before changing the requested delegation.`,
-            );
+          provider = override ? this.provider : this.subagentProvider(definition);
+          if (provider) selected = !override && pinKey
+            ? delegationModelSelection("pin", pinKey, provider)
+            : delegationModelSelection("session", sessionKey, provider);
+        }
+        if (!provider || !selected) {
+          if (override) {
+            const available = this.availableSubagentModelKeys();
+            return fail(`Model "${override}" is not available for delegation. ${available.length ? `Available: ${available.join(", ")}.` : `${DELEGATION_DEFAULT_MODEL_GUIDANCE} ${DELEGATION_MODEL_OPT_IN_GUIDANCE}`}`);
+          }
+          return fail(`The ${definition.name} subagent pins ${pinKey}, which is not configured in PI-Desktop.`);
+        }
+        if (definition.modeOwner && definition.model && selected.source !== "pin" &&
+            !matchesDelegationModel(this.subagentProvider(definition), selected)) {
+          const approved = await approveRoleModelChange({
+            role: definition, model: `${provider.id}/${provider.modelId}`, sessionId: this.sessionId, toolCallId,
+            ask: (request) => this.waitForAskTool(request, signal),
+          });
+          if (cancelled()) return fail(parentEnded);
+          if (!approved) return fail(`The user did not authorize a model change for ${definition.name}. Omit \`model\` on a new Task to keep its configured model.`);
+          // Opt-in may have changed while the confirmation was open. The
+          // user's one-shot consent only applies to the exact resolved binding.
+          if (selected.source === "override") {
+            provider = await awaitAuthorization(this.revalidateDelegationModel(selected, definition)).catch(() => undefined);
+            if (cancelled()) return fail(parentEnded);
+            if (!provider) return fail("The approved model is no longer available for delegation. No work was started.");
           }
         }
-        const declaredToolNames = resolveSubagentToolNames(
-          definition,
-          [...this.toolCatalog.keys()],
-        );
-        const tools = declaredToolNames
-          .map((name) => this.toolCatalog.get(name))
-          .filter((tool): tool is AgentTool => tool !== undefined);
-        if (tools.length === 0) {
-          return this.subagentToolError(
-            toolCallId,
-            `The ${definition.name} subagent declares no tool available in this session.`,
-          );
-        }
-        const startedAt = Date.now();
-        // The delegate runs in the background (ADR 0089): `Task` returns
-        // immediately with a delegation id, and TaskWait converges later.
-        const resumeLookup = resume
-          ? this.resolveResumeChain(resume, definition.name)
-          : undefined;
-        if (resume && resumeLookup && !resumeLookup.ok) {
-          return this.subagentToolError(toolCallId, resumeLookup.message);
-        }
-        const resumedChain = resumeLookup?.ok ? resumeLookup.chain : undefined;
-        // A resume keeps the chain's own binding (ADR 0279 §4): changing the
-        // parent's session model must not strand a chain, and a delegate must
-        // never swap models by accident. Missing authorization requires restoring
-        // the recorded binding or starting a new delegation explicitly.
-        const resumeEpoch = this.turnEpoch;
-        const resumedProvider = resumedChain
-          ? await this.resumedChainProvider(resumedChain, definition)
-          : undefined;
-        if (this.disposed || this.runCancelled || this.turnHadError || resumeEpoch !== this.turnEpoch) {
-          return this.subagentToolError(toolCallId, "The parent turn ended before delegation could resume.");
-        }
-        // Authorization may yield while a parallel Task starts this chain.
-        if (resume) {
-          const current = this.resolveResumeChain(resume, definition.name);
-          if (!current.ok) return this.subagentToolError(toolCallId, current.message);
-        }
-        if (this.runningDelegations().length >= MAX_SUBAGENT_CONCURRENCY) {
-          return this.subagentToolError(
-            toolCallId,
-            `${MAX_SUBAGENT_CONCURRENCY} subagents are already running for this session. Wait for some with TaskWait or stop them with TaskStop before delegating more.`,
-          );
-        }
-        if (resumedProvider) provider = resumedProvider;
-        const fast = isRecord(params) && typeof params.fast === "boolean" ? params.fast : resumedChain?.latestFast ?? false;
-        if (resumedChain?.latestModelId && !resumedProvider) {
-          return this.subagentToolError(toolCallId, "The delegation model is no longer available. Restore its model/group authorization; resume cannot switch models.");
-        }
+        const fast = typeof args.fast === "boolean" ? args.fast : resumedChain?.latestFast ?? false;
         if (provider.authKind === "mirrorcoding" || fast) provider = { ...provider, fast };
         try { assertMirrorCodingFast(provider, fast); } catch (error) {
-          return this.subagentToolError(toolCallId, error instanceof Error ? error.message : "PI_FAST_UNAVAILABLE");
+          return fail(error instanceof Error ? error.message : "PI_FAST_UNAVAILABLE");
         }
-        const modelChangedFrom =
-          resumedChain?.latestModelId && !resumedProvider
-            ? resumedChain.latestModelId
-            : undefined;
-        const initialMessages = resumedChain
-          ? this.seedResumedDelegate(resumedChain, provider)
-          : undefined;
+        const providerKey = selected.key;
+        const initialMessages = resumedChain ? this.seedResumedDelegate(resumedChain, provider) : undefined;
         if (resume && !initialMessages) {
-          // The chain resolved but has nothing left to replay. Drop it so it
-          // stops being advertised as reusable, and report the drop without
-          // listing that same id as reusable.
-          if (resumedChain) this.delegationChains.drop(resumedChain.delegateSessionId);
-          return this.subagentToolError(
-            toolCallId,
-            this.noHistoryResumeMessage(resume),
-          );
+          if (resumedChain && this.delegationChains.lookup(resume) === resumedChain) this.delegationChains.drop(resumedChain.delegateSessionId);
+          return fail(this.noHistoryResumeMessage(resume));
         }
+        const launchError = () => {
+          if (cancelled()) return parentEnded;
+          const current = this.subagents.find((role) => role.name === definition.name);
+          const currentTools = selectTools().tools;
+          if (this.mode !== launchMode || this.modeState.closingOut || !this.isToolAllowedInMode(SUBAGENT_TOOL_NAME) || !current ||
+              delegationPolicyHash(current) !== roleHash || currentTools.length !== tools.length ||
+              currentTools.some((tool, index) => tool !== tools[index])) {
+            return `The ${definition.name} role or its tool policy changed. No work was started.`;
+          }
+          if (resume) {
+            const currentChain = this.resolveResumeChain(resume, definition.name);
+            if (!currentChain.ok) return currentChain.message;
+            if (currentChain.chain !== resumedChain) return "The delegate's history changed while preparing the resume. Read TaskList before trying again.";
+          }
+          if (this.runningDelegations().length >= MAX_SUBAGENT_CONCURRENCY) {
+            return `${MAX_SUBAGENT_CONCURRENCY} subagents are already running for this session. Use TaskWait or TaskStop before delegating more.`;
+          }
+          return undefined;
+        };
+        const errorBeforePreparation = launchError();
+        if (errorBeforePreparation) return fail(errorBeforePreparation);
         const delegationId = randomUUID();
-        // ADR 0329: in an isolated session a delegate that can write files gets
-        // its own worktree, keyed by its chain so a resume reuses it.
-        const worktreeKey = this.delegateNeedsWorktree(declaredToolNames)
-          ? resumedChain?.delegateSessionId ?? delegationId
-          : undefined;
-        if (worktreeKey) {
-          try {
-            await this.host.call("worktree.delegate.create", {
-              sessionId: this.sessionId,
-              delegationId: worktreeKey,
-            });
-          } catch (error) {
-            return this.subagentToolError(
-              toolCallId,
-              `Could not prepare an isolated worktree for the ${definition.name} subagent: ${
-                error instanceof Error ? error.message : String(error)
-              }. No work was started.`,
-            );
+        const worktreeKey = this.delegateNeedsWorktree(declaredToolNames) ? resumedChain?.delegateSessionId ?? delegationId : undefined;
+        let preparedWorktree = false;
+        if (worktreeKey && this.preparingDelegateWorktrees.has(worktreeKey)) return fail("This delegate's worktree is already being prepared. Wait for the pending resume.");
+        if (worktreeKey) this.preparingDelegateWorktrees.add(worktreeKey);
+        try {
+          if (worktreeKey) {
+            await this.host.call("worktree.delegate.create", { sessionId: this.sessionId, delegationId: worktreeKey });
+            preparedWorktree = true;
+            const error = launchError();
+            if (error) return fail(error);
           }
-          if (this.disposed || this.runCancelled || this.turnHadError || resumeEpoch !== this.turnEpoch) {
-            void this.settleDelegateWorktree(worktreeKey, false, delegationId);
-            return this.subagentToolError(toolCallId, "The parent turn ended before delegation could start.");
+          // Do not cache role grants or validate before an approval/worktree
+          // await: either could have outlived a mode switch or a role edit.
+          if (definition.catalogMode) {
+            const result = await awaitAuthorization(this.host.call<{ allowed?: boolean }>("delegation.validateRole", {
+              sessionId: this.sessionId, mode: definition.catalogMode, role: definition,
+            }));
+            const error = launchError();
+            if (error) return fail(error);
+            if (result?.allowed !== true) return fail(`The ${definition.name} role is no longer authorized in this mode. No work was started.`);
+          }
+          preparedWorktree = false; // ownership transfers to the run below
+        } catch (error) {
+          if (cancelled()) return fail(parentEnded);
+          if (worktreeKey && !preparedWorktree) {
+            return fail(`Could not prepare an isolated worktree for the ${definition.name} subagent: ${error instanceof Error ? error.message : String(error)}. No work was started.`);
+          }
+          return fail(`Could not revalidate the ${definition.name} role. No work was started.`);
+        } finally {
+          if (worktreeKey) {
+            if (preparedWorktree) void this.settleDelegateWorktree(worktreeKey, false, delegationId)
+              .finally(() => this.preparingDelegateWorktrees.delete(worktreeKey));
+            else this.preparingDelegateWorktrees.delete(worktreeKey);
           }
         }
+        const fallbacks = definition.fallbackModels ?? [];
+        const lastFallback = resumedChain && selected.source === "pin" && selected.key !== pinKey
+          ? fallbacks.findIndex((pin) => subagentModelKey(pin) === selected.key) : -1;
+        const startedAt = Date.now();
         const controller = new AbortController();
+        const inheritedThinkingLevel = resumedChain?.policy?.inheritedThinkingLevel ?? this.thinkingLevel;
         let thinkingLevel: SubagentThinkingLevel;
         try {
-          thinkingLevel = resolveDelegationThinking({ provider, definition, requested: isRecord(params) ? params.thinkingLevel : undefined, resumed: resumedChain?.latestThinkingLevel, parent: this.thinkingLevel, ultra: this.ultra });
+          thinkingLevel = resolveDelegationThinking({ provider, definition, requested: isRecord(params) ? params.thinkingLevel : undefined, resumed: resumedChain?.latestThinkingLevel, parent: thinkingForDelegationModel({ role: definition, provider, model: selected, inherited: inheritedThinkingLevel }), ultra: this.ultra });
         } catch (error) {
           return this.subagentToolError(toolCallId, error instanceof Error ? error.message : String(error));
         }
@@ -5478,30 +5708,30 @@ export class DesktopAgentRuntime {
         // parent fatal error end the parent turn alone, and the run detaches.
         // The Task tool call returns immediately; tying the background run to
         // that call's signal would kill it when the parent loop idled.
+        policy.inheritedThinkingLevel = inheritedThinkingLevel;
         const abortSignal = controller.signal;
         let resolveCompletion: () => void = () => {};
         const completion = new Promise<void>((resolve) => {
           resolveCompletion = resolve;
         });
-        const objective =
-          isRecord(params) && typeof params.description === "string"
-            ? params.description.trim()
-            : task;
-        const providerKey = this.delegationModelKeyFor(provider);
+        const label = typeof args.description === "string" ? args.description.trim() : "";
         const chain = this.delegationChains.start({
           delegateSessionId: resumedChain?.delegateSessionId ?? delegationId,
           delegationId,
           toolCallId,
           agentName: definition.name,
-          originalTask: resumedChain?.originalTask ?? task,
-          objective,
+          originalTask: resumedChain?.originalTask ?? brief,
+          objective: label || task,
           latestModelId: provider.modelId,
           latestGroupId: provider.mirrorCodingGroupId,
           latestFast: fast,
           latestThinkingLevel: thinkingLevel,
-          ...(providerKey ? { latestModelKey: providerKey } : {}),
+          latestModelKey: selected.key,
+          policy,
+          latestModel: selected,
           resumedFrom: resumedChain,
         });
+        const inbox = new DelegationInbox();
         const record: DelegationRecord = {
           delegationId,
           parentToolCallId: toolCallId,
@@ -5517,7 +5747,7 @@ export class DesktopAgentRuntime {
           startedAt,
           completion,
           resolveCompletion,
-          abort: () => controller.abort(),
+          abort: () => { inbox.close(); controller.abort(); },
           stopRequested: false,
           turns: 0,
           toolCalls: 0,
@@ -5525,6 +5755,9 @@ export class DesktopAgentRuntime {
           lastPhase: "waiting-model",
           reportDelivered: false,
           delegateSessionId: chain.delegateSessionId,
+          policy,
+          modelSelection: selected,
+          instructions: inbox,
           ...(worktreeKey ? { worktreeKey } : {}),
           ...(resumedChain ? { resumedFrom: resume } : {}),
           ...(modelChangedFrom ? { modelChangedFrom } : {}),
@@ -5532,16 +5765,17 @@ export class DesktopAgentRuntime {
         this.delegations.set(delegationId, record);
         let subagentRun: SubagentRun;
         try {
-          const delegatePrompt = (instructions: ProjectInstructions | undefined) => composeSubagentSystemPrompt({
+          const delegatePrompt = (instructions: ProjectInstructions | null | undefined) => composeSubagentSystemPrompt({
             definition,
-            guidance: this.subagentGuidance(definition, instructions ?? null),
+            guidance: this.subagentGuidance(declaredToolNames, instructions, writeScope !== undefined),
             toolNames: declaredToolNames,
+            writeScope,
           });
           const applyInstructions = (instructions: ProjectInstructions | undefined) => {
             subagentRun.setSystemPrompt(delegatePrompt(instructions));
           };
           const builtinToolNames = new Set(tools.filter((tool) => this.builtinTools.has(tool)).map((tool) => tool.name));
-          const scopedTools = this.scopeDelegateTools(tools, definition, delegationId, worktreeKey, applyInstructions);
+          const scopedTools = this.scopeDelegateTools(tools, definition, delegationId, worktreeKey, applyInstructions, writeScope);
           subagentRun = new SubagentRun({
             definition,
             sessionId: this.sessionId,
@@ -5549,33 +5783,37 @@ export class DesktopAgentRuntime {
             parentToolCallId: toolCallId,
             delegationId: record.delegationId,
             scratchDir: this.scratchDir,
-            task,
+            task: brief,
+            writeScope,
             provider,
             infiniteProviderRetry: this.infiniteProviderRetry,
             thinkingLevel,
-            fallbackModels: (modelOverride || resumedChain ? [] : definition.fallbackModels ?? []).map((pin) => ({
+            ...(thinkingOverride !== undefined ? { thinkingOverride: thinkingOverride as SubagentThinkingLevel } : {}),
+            fallbackModels: (modelOverride || resumedChain ? [] : fallbacks.slice(lastFallback + 1)).map((pin) => ({
               key: subagentModelKey(pin),
               provider: this.subagentProviders[subagentModelKey(pin)],
+              thinkingLevel: pin.thinkingLevel,
             })),
-            inheritedThinkingLevel: this.thinkingLevel,
-            onModelChange: (next, level) => {
+            inheritedThinkingLevel,
+            onModelChange: (next, level, key) => {
               record.modelId = next.modelId;
               record.modelKey = this.delegationModelKeyFor(next);
               record.groupId = next.mirrorCodingGroupId;
               record.thinkingLevel = level;
-              this.delegationChains.retarget(record.delegateSessionId, {
-                modelKey: this.delegationModelKeyFor(next),
-                modelId: next.modelId,
-                groupId: next.mirrorCodingGroupId,
-                thinkingLevel: level,
-              });
+              record.modelSelection = delegationModelSelection("pin", key, next);
+              this.delegationChains.retarget(record.delegateSessionId, { modelKey: key, modelId: next.modelId, groupId: next.mirrorCodingGroupId, thinkingLevel: level, selection: record.modelSelection });
               this.publishDelegationSettlement(record);
             },
-            systemPrompt: composeSubagentSystemPrompt({
-              definition,
-              guidance: this.subagentGuidance(definition),
-              toolNames: declaredToolNames,
-            }),
+            onInstructionDelivered: (id, content) => {
+              if (!inbox.markDelivered(id)) return;
+              // Keep the delivered correction in the same runtime's resume seed,
+              // never in the parent's model context or as a top-level user row.
+              this.transcriptHistory.push({
+                id, role: "user", content, createdAt: nowIso(), status: "complete",
+                parentToolCallId: toolCallId, agentName: definition.name,
+              });
+            },
+            systemPrompt: delegatePrompt(this.projectInstructions),
             tools: scopedTools,
             beforeToolCall: async (context) => {
               await this.preparePathToolCall(context, applyInstructions, builtinToolNames);
@@ -5594,6 +5832,7 @@ export class DesktopAgentRuntime {
             // A resumed run replays its chain before this turn's `task` (ADR 0276).
             ...(initialMessages ? { initialMessages } : {}),
           });
+          record.appendInstruction = (instruction) => subagentRun.appendInstruction(instruction);
         } catch {
           // A constructor/scope failure happens after registry allocation. Make
           // it terminal before returning or idle auto-resume will await a
@@ -5644,15 +5883,12 @@ export class DesktopAgentRuntime {
             });
           });
 
-        const label =
-          isRecord(params) && typeof params.description === "string"
-            ? params.description.trim()
-            : "";
+        const scopeNote = withheld.length ? ` Write scope withheld these tools: ${withheld.join(", ")}.` : "";
         return {
           content: [
             {
               type: "text",
-              text: `Actual model: ${provider.modelId}; provider/channel: ${provider.name} (${provider.id})${provider.mirrorCodingGroupId ? `; group: ${provider.mirrorCodingGroupId}` : ""}; thinking: ${thinkingLevel}. Delegation ${delegationId} started: the ${definition.name} subagent is working in the background${label ? ` (${label})` : ""}. ${delegationHandoffGuidance(this.ultra && this.mode === "agent")} Job reference: ${JSON.stringify({ kind: "delegation", id: delegationId })}.`,
+              text: `Actual model: ${provider.modelId}; provider/channel: ${provider.name} (${provider.id})${provider.mirrorCodingGroupId ? `; group: ${provider.mirrorCodingGroupId}` : ""}; thinking: ${thinkingLevel}. Delegation ${delegationId} started: the ${definition.name} subagent is working in the background${label ? ` (${label})` : ""}. ${delegationHandoffGuidance(this.ultra && this.mode === "agent")} Use TaskSend to correct a running delegate.${scopeNote} Job reference: ${JSON.stringify({ kind: "delegation", id: delegationId })}.`,
             },
           ],
           details: {
@@ -5666,6 +5902,9 @@ export class DesktopAgentRuntime {
             groupId: provider.mirrorCodingGroupId,
             thinkingLevel,
             fast,
+            delegationPolicy: policy,
+            delegationModel: selected,
+            ...(withheld.length ? { withheldTools: withheld } : {}),
             ...(resumedChain ? { resumedFrom: resume } : {}),
           },
         };
@@ -5680,29 +5919,19 @@ export class DesktopAgentRuntime {
     mutationOwner: string,
     worktreeKeyOrApply?: string | ((instructions: ProjectInstructions | undefined) => void),
     applyInstructions?: (instructions: ProjectInstructions | undefined) => void,
+    writeScope?: readonly string[],
   ): AgentTool[] {
     const worktreeKey = typeof worktreeKeyOrApply === "string" ? worktreeKeyOrApply : undefined;
     const apply = typeof worktreeKeyOrApply === "function" ? worktreeKeyOrApply : applyInstructions;
     const scope = definition.permission ?? DEFAULT_SUBAGENT_PERMISSION;
+    // A delegate outlives the turn that started it; keep that turn's identity.
+    const turnId = this.delegateExecution.getStore()?.turnId ?? this.turnId;
     return tools.map((tool) => ({
       ...tool,
-      execute: async (toolCallId, args, signal, onUpdate) => {
-        this.mutationOwners.set(toolCallId, mutationOwner);
-        if (scope !== DEFAULT_SUBAGENT_PERMISSION) {
-          this.delegatePermissionScopes.set(toolCallId, scope);
-        }
-        if (worktreeKey) this.delegateWorktrees.set(toolCallId, worktreeKey);
-        try {
-          return await this.instructionExecution.run(
-            apply ?? (() => undefined),
-            () => tool.execute(toolCallId, args, signal, onUpdate),
-          );
-        } finally {
-          this.delegatePermissionScopes.delete(toolCallId);
-          this.delegateWorktrees.delete(toolCallId);
-          this.mutationOwners.delete(toolCallId);
-        }
-      },
+      execute: (toolCallId, args, signal, onUpdate) => this.delegateExecution.run(
+        { owner: mutationOwner, permission: scope, worktreeKey, writeScope, turnId },
+        () => this.instructionExecution.run(apply ?? (() => undefined), () => tool.execute(toolCallId, args, signal, onUpdate)),
+      ),
     }));
   }
 
@@ -5727,6 +5956,8 @@ export class DesktopAgentRuntime {
     record: DelegationRecord,
     result: SubagentRunResult,
   ): Promise<void> {
+    record.instructions?.close();
+    record.appendInstruction = undefined;
     if (record.worktreeKey && record.status === "running") {
       const note = await this.settleDelegateWorktree(
         record.worktreeKey,
@@ -5735,6 +5966,8 @@ export class DesktopAgentRuntime {
       );
       if (note) result = { ...result, report: result.report ? `${result.report}\n\n${note}` : note };
     }
+    const instructionNote = delegationInstructionNote(record);
+    if (instructionNote) result = { ...result, report: `${result.report}\n\n${instructionNote}`.trim() };
     this.settleDelegation(record, result);
   }
 
@@ -5764,6 +5997,8 @@ export class DesktopAgentRuntime {
     result: SubagentRunResult,
   ): void {
     if (record.status !== "running") return;
+    record.instructions?.close();
+    record.appendInstruction = undefined;
     if (result.status === "aborted" && record.parentErrorInterrupted && !record.stopRequested) {
       const message = `The parent turn failed and interrupted this delegation. Continue it with Task(resume: "${record.delegationId}").`;
       result = {
@@ -5903,7 +6138,7 @@ export class DesktopAgentRuntime {
     this.acceptingSteering = false;
     this.steeringWaitAbort?.abort();
     this.retainPendingSteering();
-    this.delegationWaitTargets = undefined;
+    this.endDelegationWait();
     this.clearAgentActivity();
   }
 
@@ -6128,6 +6363,7 @@ export class DesktopAgentRuntime {
         ? this.agentActivity.since
         : Date.now();
     this.setAgentActivity(waitingSubagentsActivity(targets, since));
+    this.idleCacheWarming.setWaiting(true);
   }
 
   private refreshDelegationWait(): void {
@@ -6150,6 +6386,10 @@ export class DesktopAgentRuntime {
   }
 
   private endDelegationWait(): void {
+    if (this.delegationWaitTargets) {
+      this.cacheWarmingAttempt++;
+      this.idleCacheWarming.setWaiting(false);
+    }
     this.delegationWaitTargets = undefined;
     if (this.agentActivity?.phase === "waiting-subagents") {
       this.clearAgentActivity();
@@ -6219,6 +6459,38 @@ export class DesktopAgentRuntime {
         return;
       }
     }
+  }
+
+  private buildSubagentSendTool(): AgentTool {
+    return {
+      name: SUBAGENT_SEND_TOOL_NAME,
+      label: "Task Send",
+      description: "Queue a coordinator instruction for a running Task in this conversation. It can reach the same run only at the next model or tool boundary. A queued reply is not delivery confirmation; use TaskList or TaskWait for the instruction's status. This does not change the role, model, or write permissions.",
+      parameters: Type.Object({
+        delegationId: Type.String({ description: "The running delegationId returned by Task." }),
+        instruction: Type.String({ maxLength: MAX_DELEGATE_INSTRUCTION_CHARS, description: "The correction or additional context, not a new task or a user quote." }),
+      }),
+      execute: async (toolCallId, params, signal) => {
+        const args = isRecord(params) ? params : {};
+        const delegationId = typeof args.delegationId === "string" ? args.delegationId.trim() : "";
+        const record = this.delegations.get(delegationId);
+        if (signal?.aborted || this.disposed || this.runCancelled || this.turnHadError ||
+            record?.status !== "running" || !record.instructions || !record.appendInstruction || record.policy?.mode !== this.mode) {
+          return this.subagentToolError(toolCallId, "No matching delegate in this conversation is accepting instructions. For a settled delegation, use Task.resume if eligible.");
+        }
+        const id = randomUUID();
+        const accepted = record.instructions.accept({ id, text: typeof args.instruction === "string" ? args.instruction : "" });
+        if (!accepted.ok) return this.subagentToolError(toolCallId, accepted.reason);
+        if (!record.appendInstruction(accepted.instruction)) {
+          record.instructions.close();
+          return this.subagentToolError(toolCallId, "The delegation already ended. The instruction was not delivered.");
+        }
+        return {
+          content: [{ type: "text", text: `Instruction ${id} queued for ${delegationId}, not yet delivered. Check TaskList or TaskWait for delivery status.` }],
+          details: { delegationId, instructionId: id, status: "queued" },
+        };
+      },
+    };
   }
 
   /** `TaskWait`: converge on running delegations (ADR 0089). */
@@ -6328,6 +6600,7 @@ export class DesktopAgentRuntime {
           fast: record.fast === true,
           startedAt: record.startedAt,
           ...(record.completedAt ? { completedAt: record.completedAt } : {}),
+          ...delegationInstructionDetails(record),
           ...(record.result?.error ? { error: record.result.error } : {}),
           ...(record.result?.scratchReportPath
             ? { scratchReportPath: record.result.scratchReportPath }
@@ -6421,6 +6694,23 @@ export class DesktopAgentRuntime {
     });
   }
 
+  private async loadArchivedTaskHistory(): Promise<void> {
+    if (!this.archivedHistory) return;
+    await (this.archiveLoad ??= (async () => {
+      const rows = await readArchivedTaskRows(this.host, this.sessionId);
+      if (this.disposed || this.runCancelled) throw turnAbortedError("Archived history load aborted");
+      const liveIds = new Set(this.transcriptHistory.map(row => row.id));
+      const archived = rows.filter(row => !liveIds.has(row.id));
+      for (let end = archived.length; end > 0;) {
+        const start = Math.max(0, end - 1024);
+        this.transcriptHistory.unshift(...archived.slice(start, end));
+        end = start;
+      }
+      this.delegationChains.hydrateMissing(rebuildChainsFromTranscript(this.transcriptHistory));
+      this.archivedHistory = false;
+    })().catch(error => { this.archiveLoad = undefined; throw error; }));
+  }
+
   /** `TaskList`: report on the session's delegations (ADR 0089). */
   private buildSubagentListTool(): AgentTool {
     return {
@@ -6431,6 +6721,7 @@ export class DesktopAgentRuntime {
       parameters: Type.Object({}),
       executionMode: "sequential",
       execute: async () => {
+        await this.loadArchivedTaskHistory();
         const delegations = [...this.delegations.values()].sort(
           (left, right) => left.startedAt - right.startedAt,
         );
@@ -6446,7 +6737,7 @@ export class DesktopAgentRuntime {
           delegations.length === 0
             ? "No subagents have been started in this session."
             : delegations
-                .map((record) => `- ${formatDelegationHeartbeat(record)}; delegationIds=${JSON.stringify([record.delegationId])}`)
+                .map((record) => `- ${formatDelegationHeartbeat(record)}; delegationIds=${JSON.stringify([record.delegationId])} ${delegationInstructionNote(record)}`.trimEnd())
                 .join("\n"),
           this.delegationChains.resumableBlock({ runningDelegationIds }),
         ]
@@ -6884,10 +7175,10 @@ export class DesktopAgentRuntime {
     }
   }
 
-  private pathLockKey(toolCallId: string, params: unknown): string {
+  private pathLockKey(params: unknown): string {
     const rawPath = isRecord(params) ? String(params.path ?? "") : "";
     if (!rawPath) return "";
-    const worktreeKey = this.delegateWorktrees.get(toolCallId);
+    const worktreeKey = this.delegateExecution.getStore()?.worktreeKey;
     return worktreeKey ? `${worktreeKey}\0${rawPath}` : rawPath;
   }
 
@@ -6901,7 +7192,7 @@ export class DesktopAgentRuntime {
     toolCallId: string,
     signal?: AbortSignal,
   ): Promise<void> {
-    if (!toolCallId || this.mutationOwners.has(toolCallId)) return;
+    if (!toolCallId || this.delegateExecution.getStore()) return;
     const messages = this.agent?.state.messages ?? [];
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       const message = messages[index];
@@ -6990,6 +7281,7 @@ export class DesktopAgentRuntime {
       await this.waitForBatchWritableDelegations(context.toolCall.id);
     }
     if (!PATH_SCOPED_INSTRUCTION_TOOLS.has(name)) return;
+    rejectConflictingAliasedParams(name, context.args);
     const params = normalizeToolParams(name, context.args);
     requireAliasedParams(name, params);
     await this.loadPathInstructions(name, params, apply);
@@ -7034,17 +7326,12 @@ export class DesktopAgentRuntime {
       this.pathInstructionClaims.set(key, resolution);
     }
     const resolved = await resolution;
-    // Rules are scoped to the file currently being accessed. Rebuild the
-    // complete chain so sibling-directory rules never leak into one another
-    // and edits to an existing instruction file take effect immediately.
-    (apply ?? ((instructions) => this.applyProjectInstructions(instructions)))(
-      resolved.fallback ? this.baseProjectInstructions : resolved.instructions,
-    );
-  }
-
-  private applyProjectInstructions(resolved: ProjectInstructions | undefined): void {
-    this.projectInstructions = resolved;
-    this.setAgentSystemPrompt(this.composeSystemPrompt());
+    // Resolve the complete chain for the accessed file. A delegate replaces its
+    // own prompt; the parent keeps its prompt and receives entries it has not
+    // seen with this call's result, so its cached prefix survives (#2795).
+    const instructions = resolved.fallback ? this.projectInstructions : resolved.instructions;
+    if (apply) apply(instructions);
+    else if (!resolved.fallback) this.projectInstructionUpdates.resolved(path, instructions);
   }
 
   /**
@@ -7382,8 +7669,8 @@ export class DesktopAgentRuntime {
    * appended. The nudge goes on `agent.state.systemPrompt` rather than through
    * `prepareNextTurn`, because that hook only shapes turns inside a live run
    * and this run has already ended; `continue()` rebuilds its context from
-   * state. It is restored afterwards unless a path-scoped instruction reload
-   * rewrote the prompt in the meantime — that rebuild is newer, so it wins.
+   * state. It is restored afterwards unless something rewrote the prompt in
+   * the meantime — that rebuild is newer, so it wins.
    */
   private async rerunSilentTurn(): Promise<void> {
     if (!this.pendingSilentTurnRerun) return;
@@ -7915,6 +8202,7 @@ export class DesktopAgentRuntime {
         if (decision?.cancel) return false;
       }
       const compacted = await this.performCompaction(reason, willRetry, retentionMode);
+      if (compacted) this.projectInstructionUpdates.reset(this.projectInstructions);
       // A run stage re-reads its `on.compaction` context into the prompt of
       // the new window (ADR mode-definitions).
       if (compacted && await this.modeState.afterCompaction(this.modeArtifactReader())) {
@@ -8385,6 +8673,13 @@ export class DesktopAgentRuntime {
     }
 
     this.activeCompaction = checkpoint;
+    const boundary = this.fullEntries.findIndex(entry => entry.id === checkpoint.throughMessageId);
+    if (boundary >= 0) this.fullEntries = this.fullEntries.slice(Math.max(0, boundary - 1)).map((entry, seq) => ({ ...entry, seq }));
+    const keptIds = new Set(this.fullEntries.map(entry => entry.id));
+    const keptRows = this.transcriptHistory.filter(row => keptIds.has(row.id));
+    this.transcriptHistory.splice(0, this.transcriptHistory.length, ...keptRows);
+    this.archivedHistory = true;
+    this.archiveLoad = undefined;
     // A new window means both reminders are available again, matching Codex
     // resetting its `claim_*` flags when the context window turns over.
     this.contextReminderClaimed = false;
@@ -8904,6 +9199,7 @@ export class DesktopAgentRuntime {
         errorCode: "AGENT_BUSY",
       });
     }
+    this.invalidateCacheWarming();
     try {
       const ok = await this.runCompaction("manual", false);
       if (!ok) {
@@ -9101,6 +9397,8 @@ export class DesktopAgentRuntime {
               this.setAgentTools(this.activeTools());
             }
             this.pendingSteering.delete(event.message);
+            const prompt = steering.delegationPrompt;
+            this.delegationPrompt = prompt && (() => Promise.resolve(prompt));
             // User input is now part of the model context: whatever the model
             // says next answers the user, not a completion notice, so the
             // ordinary response contract applies again.
@@ -9537,6 +9835,7 @@ export class DesktopAgentRuntime {
           const endedAt = Date.now();
           const activeTool = this.activeToolCalls.get(event.toolCallId);
           this.activeToolCalls.delete(event.toolCallId);
+          this.bashYieldCalls.delete(event.toolCallId);
           if (
             this.activeToolCalls.size === 0 &&
             !this.disposed &&
@@ -9773,6 +10072,7 @@ export class DesktopAgentRuntime {
         errorCode: "TURN_NOT_FOUND",
       });
     }
+    this.invalidateCacheWarming();
     return this.trackTurnOperation(durableTurnId, () =>
       this.executeApprovedPlanTurn(execution, durableTurnId),
     );
@@ -9789,9 +10089,11 @@ export class DesktopAgentRuntime {
     // Claims are message-scoped: a later prompt must observe edited or newly
     // created instruction files instead of reusing a previous chain.
     this.pathInstructionClaims.clear();
+    this.projectInstructionUpdates.clearPending();
     this.turnId = durableTurnId;
     this.acceptingSteering = true;
     this.pendingUserMessageId = undefined;
+    this.delegationPrompt = undefined;
     this.gracefulStopRequested = false;
     this.runCancelled = false;
     this.resetRunRecoveryState();
@@ -9912,14 +10214,85 @@ export class DesktopAgentRuntime {
     if (this.disposed) throw new Error("runtime disposed");
     this.assertNotRunning();
     const turnId = durableTurnId?.trim() || randomUUID();
-    return this.trackTurnOperation(turnId, async () => {
-      try { return await this.promptTurn(input, userMessageId, turnId); }
-      finally {
-        // The run claim belongs to this turn only.
-        this.modeState.endTurn();
-        await this.batchPlanner.drain();
+    this.invalidateCacheWarming();
+    this.cacheWarmingTurnId = typeof input === "string" ||
+      (input.cacheWarmingEligible !== false && !input.backgroundCompletion && !input.sessionMessage &&
+        (!input.modeTurn || input.modeTurn.origin === "user"))
+      ? turnId : undefined;
+    try {
+      const result = await this.trackTurnOperation(turnId, async () => {
+        try { return await this.promptTurn(input, userMessageId, turnId); }
+        finally {
+          // The run claim belongs to this turn only.
+          this.modeState.endTurn();
+          await this.batchPlanner.drain();
+        }
+      });
+      if (this.cacheWarmingTurnId === turnId && !this.runCancelled && !this.turnHadError) {
+        this.idleCacheWarming.settle();
       }
-    });
+      return result;
+    } finally {
+      if (this.cacheWarmingTurnId === turnId) this.cacheWarmingTurnId = undefined;
+    }
+  }
+
+  /** Execute the ordinary Host Read for explicit composer references before model input. */
+  async resolveFileLineReferences(input: RuntimePrompt): Promise<RuntimePrompt> {
+    if (!input.attachments?.some(attachment => attachment.lineRange !== undefined)) return input;
+    const references = input.attachments.filter(attachment => attachment.lineRange !== undefined);
+    if (references.length > MAX_FILE_LINE_REFERENCES) {
+      throw Object.assign(new Error("Too many file line references"), { errorCode: "INVALID_ARGUMENT" });
+    }
+    if (references.some(attachment => attachment.kind !== "file" || attachment.localReference !== undefined || !parseFileLineRange(attachment.lineRange))) {
+      throw Object.assign(new Error("Invalid file line reference"), { errorCode: "INVALID_ARGUMENT" });
+    }
+    const read = this.activeTools().find(tool => tool.name === "Read" && this.builtinTools.has(tool));
+    const turnId = this.turnId;
+    const attachments: RuntimePromptAttachment[] = [];
+    const seen = new Set<string>();
+    for (const attachment of input.attachments) {
+      if (attachment.lineRange === undefined) {
+        attachments.push(attachment);
+        continue;
+      }
+      const range = parseFileLineRange(attachment.lineRange)!;
+      const key = JSON.stringify([attachment.path, range.start, range.end]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (this.runCancelled || this.disposed || turnId !== this.turnId) throw turnAbortedError("Turn ended during file reference reads");
+      const args = {
+        path: attachment.path,
+        offset: range.start - 1,
+        limit: range.end - range.start + 1,
+      };
+      const toolCall = { type: "toolCall" as const, id: randomUUID(), name: "Read", arguments: args };
+      const timestamp = Date.now();
+      const tools = read ? [read] : [];
+      const prefetch = { blocked: !read };
+      this.fileLineReadCalls.set(toolCall.id, prefetch);
+      const { result, isError } = await runToolCall(toolCall, {
+        tools,
+        assistantMessage: {
+          role: "assistant", content: [toolCall], api: this.model.api, provider: this.model.provider,
+          model: this.model.id, usage: usageToPi(undefined), stopReason: "toolUse", timestamp,
+        },
+        context: { messages: this.agent.state.messages, tools },
+        beforeToolCall: async context => {
+          const decision = await this.beforeToolCall(context);
+          if (decision?.block) prefetch.blocked = true;
+          return decision;
+        },
+        afterToolCall: context => this.afterToolCall(context),
+      }).finally(() => this.fileLineReadCalls.delete(toolCall.id));
+      const text = result.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n");
+      if (this.runCancelled || this.disposed || turnId !== this.turnId) throw turnAbortedError("Turn ended during file reference reads");
+      attachments.push({
+        ...attachment, lineRange: range, text,
+        fileReferenceError: isError ? (prefetch.blocked ? "blocked" : "failed") : undefined,
+      });
+    }
+    return { ...input, attachments };
   }
 
   private async promptTurn(
@@ -9940,7 +10313,16 @@ export class DesktopAgentRuntime {
     // Capabilities and path-scoped instruction claims belong to one prompt.
     this.subagentOverrideProviders = {};
     this.pathInstructionClaims.clear();
+    this.projectInstructionUpdates.clearPending();
     this.pendingUserMessageId = userMessageId;
+    this.delegationPrompt = undefined;
+    if (typeof input === "string") {
+      const prompt = literalDelegationUserPrompt(input, this.subagents.map((role) => role.name));
+      this.delegationPrompt = () => Promise.resolve(prompt);
+    } else if (userMessageId && !input.sessionMessage) {
+      let source: Promise<DelegationUserPrompt | undefined> | undefined;
+      this.delegationPrompt = () => source ??= readDelegationUserPrompt(this.host, this.sessionId, userMessageId);
+    }
     this.resetRunRecoveryState();
     this.autonomousExecution = false;
     const recovered = recoverMalformedToolCalls(this.agent.state.messages);
@@ -9981,6 +10363,9 @@ export class DesktopAgentRuntime {
       if (modePromptChanged) this.setAgentSystemPrompt(this.composeSystemPrompt());
       const completion = typeof input === "string" ? undefined : input.backgroundCompletion;
       const completionEntries = completion ? this.historyToEntries([completion]) : [];
+      if (typeof modelInput !== "string" && modelInput.attachments?.some(attachment => attachment.lineRange !== undefined)) {
+        modelInput = await this.resolveFileLineReferences(modelInput);
+      }
       const content = promptContent(modelInput);
       const incomingUserMessage: AgentMessage = {
         role: "user",
@@ -10112,6 +10497,7 @@ export class DesktopAgentRuntime {
   private withExtensionProviderHooks(
     options: SimpleStreamOptions,
     model: Model<any>,
+    notePayloadReplacement: () => void,
   ): SimpleStreamOptions {
     const runner = this.extensionRunner;
     if (!runner) return options;
@@ -10126,6 +10512,7 @@ export class DesktopAgentRuntime {
         const base = await options.onPayload?.(payload, payloadModel);
         const current = base ?? payload;
         const replaced = await runner.emitBeforeProviderRequest(current, { contextRequestId });
+        if (replaced != null) notePayloadReplacement();
         return replaced ?? base;
       };
     }
@@ -10176,7 +10563,7 @@ export class DesktopAgentRuntime {
     this.steeringContext(expectedTurnId);
     const queued: AgentMessage = { role: "user", content: promptContent(input), timestamp: Date.now() };
     const toolNames = this.selectedMcpTools(input);
-    this.pendingSteering.set(queued, { id: message.id, toolNames });
+    this.pendingSteering.set(queued, { id: message.id, toolNames, delegationPrompt: delegationUserPrompt(message) });
     this.agent.steer(queued);
     this.steeringWaitAbort?.abort();
     for (const abortTool of this.steeringToolAborts.values()) abortTool();
@@ -10233,6 +10620,7 @@ export class DesktopAgentRuntime {
   }
 
   abort(): Promise<void> {
+    this.invalidateCacheWarming();
     return this.aborting ??= this.abortTurn().finally(() => { this.aborting = undefined; });
   }
 
@@ -10241,14 +10629,12 @@ export class DesktopAgentRuntime {
     const settlement = turnId
       ? this.activeTurnSettlements.get(turnId)
       : undefined;
-    const delegates = this.runningDelegations().map((record) => record.completion);
     this.acceptingSteering = false;
     this.gracefulStopRequested = false;
     this.runCancelled = true;
     this.steeringWaitAbort?.abort();
     this.extensionRunner?.cancelPending();
     this.resolvePendingAskTools();
-    this.abortRunningDelegations();
     this.turnSubagentUsage = undefined;
     this.agent.abort();
     this.providerRetryAbort?.abort();
@@ -10262,7 +10648,7 @@ export class DesktopAgentRuntime {
     // the whole session until it finished on its own (#1767). Drive the tools
     // from here as well, so a stop always releases them.
     for (const abortTool of [...this.activeToolAborts]) abortTool();
-    await Promise.allSettled([...(settlement ? [settlement] : []), ...delegates]);
+    if (settlement) await settlement;
   }
 
   private trackTurnOperation<T>(
@@ -10347,16 +10733,18 @@ export class DesktopAgentRuntime {
     };
   }
 
-  async dispose(): Promise<void> {
+  async dispose(options: { keepProviderState?: boolean } = {}): Promise<void> {
     if (this.disposed) return;
     const settlements = this.sessionId.startsWith("side-")
       ? [...this.activeTurnSettlements.values(), ...this.runningDelegations().map((record) => record.completion)]
       : [];
+    this.invalidateCacheWarming();
     const runner = this.extensionRunner;
     this.extensionRunner = undefined;
     const closingExtensions = runner?.dispose();
     this.streamSink.dispose();
     this.disposed = true;
+    this.archiveLoad = undefined;
     this.acceptingSteering = false;
     this.runCancelled = true;
     this.steeringWaitAbort?.abort();
@@ -10367,11 +10755,11 @@ export class DesktopAgentRuntime {
     this.failedHostToolCalls.clear();
     this.mutationFailureCounts.clear();
     this.mutationRecoveryGraces.clear();
-    this.mutationOwners.clear();
     this.delegateMutationTerminations.clear();
     this.pendingMutationTermination = undefined;
     this.terminatingToolCalls.clear();
     this.delegateToolCalls.clear();
+    this.bashYieldCalls.clear();
     this.appendedDelegationRowIds.clear();
     this.gracefulStopRequested = false;
     this.hostCloseUnsubscribe?.();
@@ -10383,8 +10771,8 @@ export class DesktopAgentRuntime {
     this.compactionAbort?.abort();
     await closingExtensions;
     await Promise.all(settlements);
-    // Release pi-ai's per-session provider state (Anthropic message-thread
-    // continuation, strict-tool downgrades) once nothing can send for it.
-    cleanupSessionResources(this.sessionId);
+    // Release pi-ai's per-session provider state (Anthropic message-thread continuation, strict-tool
+    // downgrades) once nothing can send for it; an idle release keeps it for the rebuilt runtime (#2798).
+    if (!options.keepProviderState) cleanupSessionResources(this.sessionId);
   }
 }

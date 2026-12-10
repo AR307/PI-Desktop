@@ -61,7 +61,7 @@ const { appDir, electronBinary } = process.env.PI_E2E_ELECTRON
   : resolveElectronBinary();
 const env = { ...process.env, PI_DESKTOP_DATA_DIR: dataDir, PI_DESKTOP_START_MAXIMIZED: "0", ELECTRON_RENDERER_URL: "" };
 delete env.ELECTRON_RUN_AS_NODE;
-let app, page, guideDismissed = false;
+let app, page;
 const close = async () => {
   if (!app) return;
   const current = app;
@@ -70,18 +70,13 @@ const close = async () => {
 };
 const launch = async () => {
   app = await _electron.launch({ executablePath: electronBinary, args: ["--user-data-dir=" + join(scratch, "profile"), "."], cwd: appDir, env, timeout: 60000 });
-  page = app.windows().find(window => window.url().includes("index.html") && !window.url().includes("plugin-launcher"))
-    ?? await app.waitForEvent("window", { predicate: window => window.url().includes("index.html") && !window.url().includes("plugin-launcher"), timeout: 45000 });
+  page = app.windows().find(window => window.url().includes("/renderer/index.html") && !window.url().includes("plugin-launcher"))
+    ?? await app.waitForEvent("window", { predicate: window => window.url().includes("/renderer/index.html") && !window.url().includes("plugin-launcher"), timeout: 45000 });
   page.setDefaultTimeout(15000);
   await page.locator('.composer-input[contenteditable="true"]').first().waitFor({ timeout: 45000 });
   await page.locator(".startup-splash").waitFor({ state: "hidden", timeout: 45000 });
-  if (!guideDismissed) {
-    const guide = page.locator('[data-surface="startup-guide"]');
-    await guide.waitFor();
-    await guide.getByRole("button", { name: "Skip", exact: true }).first().click();
-    await guide.waitFor({ state: "hidden" });
-    guideDismissed = true;
-  }
+  await page.evaluate(() => window.__PI_DESKTOP__.skipStartupOverlays());
+  await page.locator('.update-cards-layer').waitFor({ state: "hidden" });
 };
 const invoke = (name, input) => page.evaluate(async ({ name, input }) => {
   const result = await window.piDesktop.invoke(window.piDesktop.channels.invoke[name], input);
@@ -108,7 +103,7 @@ const choose = async (label, keyboard = false) => {
   if (label === "5 minutes") {
     await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
     await app.evaluate(({ BrowserWindow }) => {
-      const main = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes("index.html") && !window.webContents.getURL().includes("plugin-launcher"));
+      const main = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes("/renderer/index.html") && !window.webContents.getURL().includes("plugin-launcher"));
       main.setContentSize(900, 760);
     });
     await select.scrollIntoViewIfNeeded();
@@ -132,8 +127,12 @@ const selectComposerModel = async (id, mirrorCoding = false) => {
   await menu.getByRole("textbox", { name: "Search models", exact: true }).fill(id);
   const option = menu.locator(".composer-model-option").filter({ has: page.locator(".composer-model-label", { hasText: id }) });
   await option.and(menu.getByRole(mirrorCoding ? "menuitem" : "menuitemradio")).first().click();
-  if (mirrorCoding) await menu.locator(".mirrorcoding-group-option").filter({ hasText: "Fixture" }).click();
-  await page.waitForFunction(() => document.querySelector('.composer-model-thinking-menu input[aria-label="Search models"]')?.value === "");
+  if (mirrorCoding) {
+    await menu.locator(".mirrorcoding-group-option").filter({ hasText: "Fixture" }).click();
+    await menu.locator(".mirrorcoding-group-option.active").filter({ hasText: "Fixture" }).waitFor();
+  } else {
+    await page.waitForFunction(() => document.querySelector('.composer-model-thinking-menu input[aria-label="Search models"]')?.value === "");
+  }
   return menu;
 };
 const chooseComposerCache = async (ttl, keyboard = false, selectedProviderId = provider.id) => {
@@ -235,6 +234,8 @@ try {
   await page.reload();
   await page.locator('.composer-input[contenteditable="true"]').first().waitFor();
   await page.locator(".startup-splash").waitFor({ state: "hidden" });
+  await page.evaluate(() => window.__PI_DESKTOP__.skipStartupOverlays());
+  await page.locator('.update-cards-layer').waitFor({ state: "hidden" });
   menu = await selectComposerModel(modelId, true);
   const metadata = await invoke("providersList");
   const accountId = metadata.providers.find(p => p.mirrorCoding?.scope === "account").id;
