@@ -61,7 +61,7 @@ const { appDir, electronBinary } = process.env.PI_E2E_ELECTRON
   : resolveElectronBinary();
 const env = { ...process.env, PI_DESKTOP_DATA_DIR: dataDir, PI_DESKTOP_START_MAXIMIZED: "0", ELECTRON_RENDERER_URL: "" };
 delete env.ELECTRON_RUN_AS_NODE;
-let app, page, guideDismissed = false;
+let app, page;
 const close = async () => {
   if (!app) return;
   const current = app;
@@ -75,11 +75,8 @@ const launch = async () => {
   page.setDefaultTimeout(15000);
   await page.locator('.composer-input[contenteditable="true"]').first().waitFor({ timeout: 45000 });
   await page.locator(".startup-splash").waitFor({ state: "hidden", timeout: 45000 });
-  if (!guideDismissed) {
-    await page.evaluate(() => window.__PI_DESKTOP__.skipStartupOverlays());
-    await page.locator('.update-cards-layer').waitFor({ state: "hidden" });
-    guideDismissed = true;
-  }
+  await page.evaluate(() => window.__PI_DESKTOP__.skipStartupOverlays());
+  await page.locator('.update-cards-layer').waitFor({ state: "hidden" });
 };
 const invoke = (name, input) => page.evaluate(async ({ name, input }) => {
   const result = await window.piDesktop.invoke(window.piDesktop.channels.invoke[name], input);
@@ -130,8 +127,12 @@ const selectComposerModel = async (id, mirrorCoding = false) => {
   await menu.getByRole("textbox", { name: "Search models", exact: true }).fill(id);
   const option = menu.locator(".composer-model-option").filter({ has: page.locator(".composer-model-label", { hasText: id }) });
   await option.and(menu.getByRole(mirrorCoding ? "menuitem" : "menuitemradio")).first().click();
-  if (mirrorCoding) await menu.locator(".mirrorcoding-group-option").filter({ hasText: "Fixture" }).click();
-  await page.waitForFunction(() => document.querySelector('.composer-model-thinking-menu input[aria-label="Search models"]')?.value === "");
+  if (mirrorCoding) {
+    await menu.locator(".mirrorcoding-group-option").filter({ hasText: "Fixture" }).click();
+    await menu.locator(".mirrorcoding-group-option.active").filter({ hasText: "Fixture" }).waitFor();
+  } else {
+    await page.waitForFunction(() => document.querySelector('.composer-model-thinking-menu input[aria-label="Search models"]')?.value === "");
+  }
   return menu;
 };
 const chooseComposerCache = async (ttl, keyboard = false, selectedProviderId = provider.id) => {
@@ -233,6 +234,8 @@ try {
   await page.reload();
   await page.locator('.composer-input[contenteditable="true"]').first().waitFor();
   await page.locator(".startup-splash").waitFor({ state: "hidden" });
+  await page.evaluate(() => window.__PI_DESKTOP__.skipStartupOverlays());
+  await page.locator('.update-cards-layer').waitFor({ state: "hidden" });
   menu = await selectComposerModel(modelId, true);
   const metadata = await invoke("providersList");
   const accountId = metadata.providers.find(p => p.mirrorCoding?.scope === "account").id;

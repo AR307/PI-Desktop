@@ -48,6 +48,7 @@ try {
   page.setDefaultTimeout(20000); page.on("pageerror", error => errors.push(error.message));
   await page.locator(".app-shell:not(.app-shell-boot)").waitFor();
   await page.locator(".startup-splash").waitFor({ state: "hidden" });
+  await page.evaluate(() => window.__PI_DESKTOP__.skipStartupOverlays());
   await desktop.evaluate(({ shell }) => { shell.openExternal = async url => { globalThis.__testAuthUrl = url; }; });
   await page.getByRole("dialog").getByRole("button", { name: /Sign in with MirrorCoding|使用 MirrorCoding 登录/ }).click();
   await fetch(await until(() => desktop.evaluate(() => globalThis.__testAuthUrl), "login URL"));
@@ -62,6 +63,7 @@ try {
   await invoke("settings/set", { ...await invoke("settings/get"), language: "en", theme: "dark" });
   await invoke("project/set", workspace);
   await page.reload(); await page.locator(".app-shell:not(.app-shell-boot)").waitFor(); await page.locator(".startup-splash").waitFor({ state: "hidden" });
+  await page.evaluate(() => window.__PI_DESKTOP__.skipStartupOverlays());
   await page.locator('[data-sidebar-session-row="' + sessionId + '"] .thread-item-main').first().click();
 
   await send("CONTROL_PARALLEL: use Grok 4.7 on both requested channels.");
@@ -131,6 +133,7 @@ try {
   await verifyUltraHandoff({ page, fixture, send, tasks, idle, until, session, invoke, sessionId, screenshot, check });
   await invoke("settings/set", { ...await invoke("settings/get"), language: "zh-CN", theme: "light" });
   await page.reload(); await page.locator(".app-shell:not(.app-shell-boot)").waitFor(); await page.locator(".startup-splash").waitFor({ state: "hidden" });
+  await page.evaluate(() => window.__PI_DESKTOP__.skipStartupOverlays());
   await page.locator('[data-sidebar-session-row="' + sessionId + '"] .thread-item-main').first().click();
   await screenshot("persisted-light-zh");
   await verifyReturnCards({ page, session, until, screenshot, check, label: "reload-light-zh", language: "zh-CN" });

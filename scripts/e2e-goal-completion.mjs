@@ -14,6 +14,7 @@ import { HostProcess } from "../packages/host-runtime/dist/host-process.js";
 import { TurnEventPipeline } from "../packages/host-runtime/dist/turn-events.js";
 
 register(new URL("../apps/desktop/test/helpers/ts-import-hooks.mjs", import.meta.url));
+register(new URL("../apps/desktop/test/helpers/native-session-electron-hook.mjs", import.meta.url));
 const { createModeRunCoordinator } = await import("../apps/desktop/electron/main/runtime/mode-runs.ts");
 const { createModeCatalogService } = await import("../apps/desktop/electron/main/runtime/mode-catalog.ts");
 const { createSessionCoordination } = await import("../apps/desktop/electron/main/runtime/session-coordination.ts");

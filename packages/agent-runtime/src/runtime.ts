@@ -10629,14 +10629,12 @@ export class DesktopAgentRuntime {
     const settlement = turnId
       ? this.activeTurnSettlements.get(turnId)
       : undefined;
-    const delegates = this.runningDelegations().map((record) => record.completion);
     this.acceptingSteering = false;
     this.gracefulStopRequested = false;
     this.runCancelled = true;
     this.steeringWaitAbort?.abort();
     this.extensionRunner?.cancelPending();
     this.resolvePendingAskTools();
-    this.abortRunningDelegations();
     this.turnSubagentUsage = undefined;
     this.agent.abort();
     this.providerRetryAbort?.abort();
@@ -10650,7 +10648,7 @@ export class DesktopAgentRuntime {
     // the whole session until it finished on its own (#1767). Drive the tools
     // from here as well, so a stop always releases them.
     for (const abortTool of [...this.activeToolAborts]) abortTool();
-    await Promise.allSettled([...(settlement ? [settlement] : []), ...delegates]);
+    if (settlement) await settlement;
   }
 
   private trackTurnOperation<T>(

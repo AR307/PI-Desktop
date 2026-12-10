@@ -9,6 +9,7 @@ import { withScenario } from "./e2e/fixture.mjs";
 import { beginTurn, createSession, endTurn } from "./e2e/session.mjs";
 
 register(new URL("../apps/desktop/test/helpers/ts-import-hooks.mjs", import.meta.url));
+register(new URL("../apps/desktop/test/helpers/native-session-electron-hook.mjs", import.meta.url));
 const { createModeRunCoordinator } = await import("../apps/desktop/electron/main/runtime/mode-runs.ts");
 const { createModeCatalogService } = await import("../apps/desktop/electron/main/runtime/mode-catalog.ts");
 const { registerAgentIpc } = await import("../apps/desktop/electron/main/ipc/agent-ipc.ts");

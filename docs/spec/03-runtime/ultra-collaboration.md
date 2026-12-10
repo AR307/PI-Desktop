@@ -54,6 +54,8 @@ An entirely rejected dispatch does not claim a successful handoff: the parent
 can explain the errors, without silently replacing the requested model or doing
 its assigned work. Error, truncated-response and user-stop semantics are
 unchanged. Parent Stop and explicit worker cancellation remain independent.
+Stop waits for the parent turn to settle without waiting for active workers;
+TaskStop and runtime disposal retain their explicit worker cancellation.
 
 ## Persistence and interface
 

@@ -2030,3 +2030,7 @@ results are recorded in docs/releases/0.21.0-beta.5-validation.md.
   host action, and keep frame-dependent Electron fixtures visible on Windows.
 - Count only Desktop sessions when checking screenshot ownership so native Pi
   discovery does not change the isolated profile's session baseline.
+- Dismiss startup overlays after every isolated cache-test restart and reload.
+- Preserve independent workers in the upstream parent-stop settlement path;
+  parent Stop settles only its own turn, while TaskStop/disposal cancel workers.
+  Reuse the Electron shell fixture for Node-driven mode and Goal acceptance.

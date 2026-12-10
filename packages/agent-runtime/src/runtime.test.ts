@@ -12141,7 +12141,7 @@ describe("DesktopAgentRuntime subagents", () => {
     await runtime.dispose();
   });
 
-  it("cancels delegates when the user stops their parent task", async () => {
+  it("keeps delegates running when the user stops their parent task", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
     subagentRuns.calls.length = 0;
     subagentRuns.instances.length = 0;
@@ -12157,9 +12157,9 @@ describe("DesktopAgentRuntime subagents", () => {
 
     await runtime.abort();
     expect((runtime as any).delegations.get(delegationId).status).toBe(
-      "aborted",
+      "running",
     );
-    expect((runtime as any).runningDelegations()).toHaveLength(0);
+    expect((runtime as any).runningDelegations()).toHaveLength(1);
 
     await runtime.dispose();
     await vi.waitFor(() => {
@@ -13405,7 +13405,7 @@ describe("DesktopAgentRuntime subagents", () => {
       }
     });
 
-    it.each(["abort", "TaskStop"])("explicit %s settles the worker and preserves its resume chain", async (action) => {
+    it.each(["dispose", "TaskStop"])("explicit %s settles the worker and preserves its resume chain", async (action) => {
       const runtime = createRuntime({ subagents: [explorer] });
       const internals = runtime as any;
       subagentRuns.calls.length = 0;
@@ -13416,12 +13416,12 @@ describe("DesktopAgentRuntime subagents", () => {
         const started = await startTask(runtime, "original", { agent: "explorer", task: "Find it" });
         const id = (started.details as any).delegationId;
         internals.terminateParentTurn();
-        const cancelled = action === "abort" ? runtime.abort() : internals.agent.state.tools
+        const cancelled = action === "dispose" ? runtime.dispose() : internals.agent.state.tools
           .find((tool: any) => tool.name === "TaskStop").execute("stop", { delegationIds: [id] });
         subagentRuns.resolveRun?.({ agentName: "explorer", status: "aborted", report: "Aborted",
           turns: 1, toolCalls: 0 });
         await cancelled;
-        await vi.waitFor(() => expect(internals.delegations.get(id).status).toBe(action === "abort" ? "aborted" : "stopped"));
+        await vi.waitFor(() => expect(internals.delegations.get(id).status).toBe(action === "dispose" ? "aborted" : "stopped"));
         expect(internals.delegationChains.resolveResume({ resume: id, agentName: "explorer",
           runningDelegationIds: new Set() }).ok).toBe(true);
       } finally {
