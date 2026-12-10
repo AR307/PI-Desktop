@@ -2020,3 +2020,5 @@ results are recorded in docs/releases/0.21.0-beta.5-validation.md.
 - Prepare `0.25.0-beta.3.mc.1` for the user-approved stable channel with Windows
   x64 and unsigned macOS arm64/x64 packages. Record final checks and publication
   evidence in the release validation report.
+- Wait for the cancellation fixture's actual startup marker under parallel
+  Windows tests; a cold PowerShell startup may exceed the old one-second window.

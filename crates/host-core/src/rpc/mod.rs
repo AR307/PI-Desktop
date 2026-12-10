@@ -9848,7 +9848,8 @@ mod tests {
             .await
         });
         wait_for_bash_registration(&state, &session.id, "abort-during-execution").await;
-        for _ in 0..100 {
+        // Wait for process startup, including a cold PowerShell under parallel tests.
+        for _ in 0..1500 {
             if started_marker.exists() {
                 break;
             }
