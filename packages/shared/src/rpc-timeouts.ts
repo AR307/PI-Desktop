@@ -100,6 +100,8 @@ export function rpcTimeoutMs(
   }
   if (method === "configSync.syncNow") return undefined;
   if (method === "image.generate") return IMAGE_GENERATION_RPC_TIMEOUT_MS + COMMAND_RPC_BUFFER_MS;
+  // The Host bounds admission and download, then returns the actual write outcome.
+  if (method === "market.install") return undefined;
   if (method === "tools.execute" || method === "tools.workspaceExecute") return undefined;
   return DEFAULT_RPC_TIMEOUT_MS;
 }

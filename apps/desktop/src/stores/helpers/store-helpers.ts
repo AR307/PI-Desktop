@@ -27,8 +27,8 @@ export function promptAttachmentsFromDraft(
   return references.flatMap((reference) => {
     // A session link is prompt text: main resolves it into a conversation
     // reference, and it never travels as a structured attachment.
-    // An `@agent` chip is prompt text too (ADR 0346).
-    if (reference.kind === "session" || reference.kind === "directory" || reference.kind === "agent") return [];
+    // Agent and Skill mentions are resolved from prompt text at send time.
+    if (reference.kind === "session" || reference.kind === "directory" || reference.kind === "agent" || reference.kind === "skill") return [];
     const kind =
       reference.kind ??
       (/\.(avif|bmp|gif|heic|jpe?g|png|tiff?|webp)$/i.test(reference.path)
@@ -37,7 +37,7 @@ export function promptAttachmentsFromDraft(
     // Inline chips use tokens for both files and images. Ordinary file chips
     // already serialize to @path text (the model can Read them); only image
     // chips need the structured transport for vision/fallback handling.
-    if (reference.token && kind !== "image" && !reference.localReference) return [];
+    if (reference.token && kind !== "image" && !reference.localReference && !reference.lineRange) return [];
     return [
       {
         path: reference.path,
@@ -45,6 +45,7 @@ export function promptAttachmentsFromDraft(
         kind,
         ...(reference.size !== undefined ? { size: reference.size } : {}),
         ...(reference.localReference ? { localReference: reference.localReference } : {}),
+        ...(reference.lineRange ? { lineRange: reference.lineRange } : {}),
         ...(reference.mimeType ? { mimeType: reference.mimeType } : {}),
       },
     ];
@@ -62,6 +63,7 @@ export function promptAttachmentsFromMessage(
       path: attachment.ref,
       name: attachment.name,
       kind: attachment.kind,
+      ...(attachment.lineRange ? { lineRange: attachment.lineRange } : {}),
       ...(attachment.mimeType ? { mimeType: attachment.mimeType } : {}),
       ...(attachment.size !== undefined ? { size: attachment.size } : {}),
       ...(attachment.localReference ? { localReference: attachment.localReference } : {}),
@@ -131,7 +133,10 @@ export function openPlanArtifact(
   if (!relativePath) return;
   openWorkPanelTabForSession(
     proposal.sessionId,
-    preferredFileWorkPanelTab(relativePath, pluginViews),
+    preferredFileWorkPanelTab(relativePath, pluginViews, {
+      id: `plan:${proposal.id}`,
+      automatic: true,
+    }),
   );
 }
 

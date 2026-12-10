@@ -57,6 +57,12 @@ export type TurnStartRequest = {
   attachments?: AgentPromptAttachment[];
   quotes?: MessageQuote[];
   effectivePermissionMode: RacpPermissionMode;
+  /**
+   * Ceiling the Host must enforce on every tool decision of this turn
+   * (spec §7.3). Present exactly when the admitting principal is bound by
+   * the remote ceiling; a runtime that cannot enforce it must refuse the turn.
+   */
+  permissionCeiling?: RacpPermissionMode;
   idempotencyKey?: string;
   principal: Principal;
 };
@@ -106,6 +112,8 @@ export type QueuedTurnRecord = {
   attachments?: AgentPromptAttachment[];
   quotes?: MessageQuote[];
   effectivePermissionMode: RacpPermissionMode;
+  /** The admitting principal's ceiling, carried until the turn starts. */
+  permissionCeiling?: RacpPermissionMode;
   idempotencyKey?: string;
   /** Stable hash of the input, so a reused key with different input is a conflict. */
   inputHash: string;
@@ -121,8 +129,10 @@ export type QueueReorderDirection = "up" | "down";
 /** Durable queue storage. The first implementation is in memory; host-core
  * persists the same records under its own ADR (D375). */
 export interface QueueStore {
-  listAll(): Promise<QueuedTurnRecord[]>;
-  push(record: QueuedTurnRecord): Promise<void>;
+  /** host-core removes a ledger entry atomically with its turn claim. */
+  readonly claimRemovesDelivery?: true;
+  listAll(sessionId?: string): Promise<QueuedTurnRecord[]>;
+  push(record: QueuedTurnRecord): Promise<QueuedTurnRecord | void>;
   remove(id: string): Promise<boolean>;
   /** Promote one entry to the end of its session's priority block ("send now"). */
   prioritize?(id: string): Promise<void>;
@@ -176,8 +186,8 @@ export class MemoryQueueStore implements QueueStore {
   private readonly records = new Map<string, QueuedTurnRecord>();
 
   /** Delivery order: promoted entries first in click order, then by arrival. */
-  async listAll(): Promise<QueuedTurnRecord[]> {
-    const records = [...this.records.values()];
+  async listAll(sessionId?: string): Promise<QueuedTurnRecord[]> {
+    const records = [...this.records.values()].filter((record) => !sessionId || record.sessionId === sessionId);
     const promoted = records
       .filter((record): record is QueuedTurnRecord & { priority: number } => record.priority !== undefined)
       .sort((a, b) => a.priority - b.priority);

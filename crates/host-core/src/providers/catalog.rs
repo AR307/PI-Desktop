@@ -99,6 +99,7 @@ pub(crate) fn normalize_model_bindings(bindings: &[ModelBinding]) -> Vec<ModelBi
                     .filter(|value| !value.is_empty())
                     .map(str::to_string),
                 fast_mode_allowed: binding.fast_mode_allowed,
+                allow_empty_thinking_signature: binding.allow_empty_thinking_signature,
             })
         })
         .collect()
@@ -128,6 +129,7 @@ fn legacy_model_binding(model_id: Option<String>) -> Vec<ModelBinding> {
                 temperature: None,
                 api_style: None,
                 fast_mode_allowed: None,
+                allow_empty_thinking_signature: None,
             }]
         })
         .unwrap_or_default()
@@ -559,6 +561,7 @@ mod tests {
             temperature: None,
             api_style: None,
             fast_mode_allowed: None,
+            allow_empty_thinking_signature: None,
         }
     }
 

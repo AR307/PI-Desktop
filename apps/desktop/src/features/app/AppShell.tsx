@@ -25,10 +25,11 @@ import { cx, TooltipButton } from "../../components/ui";
 import { WindowControls } from "../../components/WindowControls";
 import { useCopyTex } from "../../hooks/use-copy-tex";
 import { api } from "../../lib/api";
-import { installMaximizedWindowChrome } from "../../lib/maximized-window-chrome";
 import { workPanelLayout } from "../../lib/work-panel-resize";
+import { useAppStore } from "../../stores/app-store";
 import { LiveVoiceStatusHost } from "../voice/live/LiveVoiceStatusHost";
 import { AppOverlayHost } from "../startup/AppOverlayHost";
+import { UpdateCardsHost } from "../updates/UpdateCardsHost";
 import { CollapsedTitlebarActions, RoutePending } from "./chrome";
 import { useAppShellRuntime } from "./useAppShellRuntime";
 import { MirrorCodingWelcome } from "../account/MirrorCodingWelcome";
@@ -38,6 +39,11 @@ import { CodexImportWizard } from "../codex-import/CodexImportWizard";
 const ScheduledPage = lazy(() =>
   import("../../pages/ScheduledPage").then((module) => ({
     default: module.ScheduledPage,
+  })),
+);
+const PluginPage = lazy(() =>
+  import("../plugin-pages/PluginPage").then((module) => ({
+    default: module.PluginPage,
   })),
 );
 const PluginsPage = lazy(() =>
@@ -100,11 +106,9 @@ export function AppShell() {
     workPanelToggleTooltip,
     requestedWorkPanelWidth,
   } = useAppShellRuntime();
+  const pluginViewRef = useAppStore((s) => s.pluginViewRef);
   const [toastAnchor, setToastAnchor] = useState<HTMLElement | null>(null);
   useCopyTex();
-  useEffect(() => installMaximizedWindowChrome(
-    window.piDesktop?.platform ?? "darwin", document, window, api,
-  ), []);
 
   useEffect(() => {
     void loadChatSurface().catch((error: unknown) => {
@@ -286,6 +290,10 @@ export function AppShell() {
                   <div className="route-surface route-page">
                     <PluginsPage />
                   </div>
+                ) : page === "pluginView" ? (
+                  <div className="route-surface route-page">
+                    <PluginPage viewRef={pluginViewRef} searchOpen={searchOpen} />
+                  </div>
                 ) : (
                   <ChatSurface visible={page === "chat"} />
                 )}
@@ -343,6 +351,7 @@ export function AppShell() {
           </TooltipButton>
         </div>
         <AppOverlayHost active={!showSplash} />
+        <UpdateCardsHost active={!showSplash} />
         <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
         <ToastHost anchorElement={toastAnchor} />
         <LiveVoiceStatusHost />

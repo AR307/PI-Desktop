@@ -8,6 +8,7 @@ import type {
 import {
   ultraReasoningPrefix,
   mirrorCodingFastAvailable,
+  isChatProviderReady,
   imageGenerationBindings,
   initialThinkingLevelForBinding,
   initialThinkingLevelForUnmatchedModel,
@@ -175,12 +176,7 @@ export function useComposerModelMenu({
   const modelGroups = useMemo(
     () =>
       providers
-        .filter(
-          (candidate) =>
-            candidate.enabled &&
-            candidate.mirrorCoding?.scope !== "account" &&
-            (candidate.hasSecret || candidate.authKind === "none" || candidate.authKind === "mirrorcoding"),
-        )
+        .filter((candidate) => isChatProviderReady(candidate) && candidate.mirrorCoding?.scope !== "account")
         .map((candidate) => {
           const models = composerModelsForProvider(
             candidate,
@@ -330,9 +326,7 @@ export function useComposerModelMenu({
   useEffect(() => {
     if (!open) return;
     for (const candidate of providers) {
-      if (candidate.enabled &&
-          candidate.authKind !== "mirrorcoding" &&
-          (candidate.hasSecret || candidate.authKind === "none")) {
+      if (isChatProviderReady(candidate) && candidate.authKind !== "mirrorcoding") {
         void loadProviderModels(candidate.id);
       }
     }

@@ -1,8 +1,8 @@
 export const PROTOCOL_VERSION = 11 as const;
-export const SCHEMA_VERSION = 34 as const;
+export const SCHEMA_VERSION = 37 as const;
 export const APP_ID = "net.aiuo.pi-desktop";
 export const APP_NAME = "PI-Desktop";
-export const APP_VERSION = "0.24.0-beta.1.mc.1";
+export const APP_VERSION = "0.25.0-beta.3.mc.1";
 
 export const APP_MENU_COMMANDS = [
   "newTask",
@@ -172,7 +172,10 @@ export const IPC = {
     sessionSearch: "pi-desktop/session/search",
     sessionSearchContext: "pi-desktop/session/searchContext",
     sessionGet: "pi-desktop/session/get",
+    sessionGitContext: "pi-desktop/session/gitContext",
+    sessionContextFiles: "pi-desktop/session/contextFiles",
     sessionCollaboration: "pi-desktop/session/collaboration",
+    sessionCollaborationList: "pi-desktop/session/collaboration/list",
     sessionUsageCost: "pi-desktop/session/usageCost",
     /** Validate and select a durable session from a reviewed host operation. */
     sessionOpen: "pi-desktop/session/open",
@@ -219,6 +222,7 @@ export const IPC = {
     settingsSet: "pi-desktop/settings/set",
     sidebarPreferencesGet: "pi-desktop/sidebar/preferences/get",
     sidebarPreferencesSet: "pi-desktop/sidebar/preferences/set",
+    lanWebUiAdmin: "pi-desktop/lan-webui/admin",
     configSyncGetState: "pi-desktop/configSync/getState",
     backgroundTasksList: "pi-desktop/backgroundTasks/list",
     backgroundTasksOutput: "pi-desktop/backgroundTasks/output",
@@ -283,6 +287,26 @@ export const IPC = {
     modesRunControl: "pi-desktop/modes/run/control",
     modesRunUpdate: "pi-desktop/modes/run/update",
     modesRunResolve: "pi-desktop/modes/run/resolve",
+    /**
+     * New-format `mode.yaml` bundle surface (issue #2544): read every document a
+     * map references, write them all or none, copy a whole mode directory, and
+     * the mode's own `skills/` folder.
+     */
+    modesBundleRead: "pi-desktop/modes/bundle/read",
+    modesBundleWrite: "pi-desktop/modes/bundle/write",
+    modesCopy: "pi-desktop/modes/copy",
+    modesBundleSettings: "pi-desktop/modes/bundle/settings",
+    modesSkills: "pi-desktop/modes/skills",
+    modesSkillsOpen: "pi-desktop/modes/skills/open",
+    /**
+     * The session's durable autonomous goal (issue #1995). `goals.changed`
+     * announces every committed goal write.
+     */
+    goalsGet: "pi-desktop/goals/get",
+    goalsStart: "pi-desktop/goals/start",
+    goalsUpdate: "pi-desktop/goals/update",
+    goalsSetStatus: "pi-desktop/goals/setStatus",
+    goalsClear: "pi-desktop/goals/clear",
     /**
      * List every paired remote `pi-host` this desktop knows, redacted so no
      * device token reaches the renderer. See ADR 0286 (R2b pairing UX).
@@ -409,6 +433,8 @@ export const IPC = {
     pluginScenicThemesSetBlur: "pi-desktop/plugin/scenicThemes/setBlur",
     pluginServices: "pi-desktop/plugin/services",
     pluginViews: "pi-desktop/plugin/views",
+    pluginContextCardsRead: "pi-desktop/plugin/contextCards/read",
+    pluginContextCardAction: "pi-desktop/plugin/contextCards/action",
     pluginViewOpen: "pi-desktop/plugin/view/open",
     pluginViewClose: "pi-desktop/plugin/view/close",
     pluginViewSetBounds: "pi-desktop/plugin/view/setBounds",
@@ -481,6 +507,7 @@ export const IPC = {
     startupAnimationStatus: "pi-desktop/startupAnimation/status",
     startupAnimationOpenFolder: "pi-desktop/startupAnimation/openFolder",
     devtoolsToggle: "pi-desktop/devtools/toggle",
+    composerDropPluginFile: "pi-desktop/composer/dropPluginFile",
     composerPickFiles: "pi-desktop/composer/pickFiles",
     composerScreenshot: "pi-desktop/composer/screenshot",
     composerPickPhotos: "pi-desktop/composer/pickPhotos",
@@ -529,7 +556,11 @@ export const IPC = {
   },
   event: {
     imageState: "pi-desktop/image/state",
+    lanWebUiCatalogChanged: "pi-desktop/lan-webui/catalogChanged",
+    /** LAN WebUI listener, pairing or device list changed; refetch the admin view. */
+    lanWebUiChanged: "pi-desktop/lan-webui/changed",
     pluginChanged: "pi-desktop/event/pluginChanged",
+    pluginContextCardsChanged: "pi-desktop/plugin/contextCards/event/changed",
     /** Progress of an install or update, while it is still running. */
     pluginInstallProgress: "pi-desktop/plugin/event/installProgress",
     /** Host-originated app settings mutation (e.g. plugin `app.setTheme`). */
@@ -568,6 +599,7 @@ export const IPC = {
      * `pluginComposerSuggestionResult`.
      */
     pluginComposerSuggestion: "pi-desktop/plugin/composer/event/suggestion",
+    composerFileLines: "pi-desktop/composer/event/fileLines",
     windowMaximized: "pi-desktop/window/event/maximized",
     windowFullScreen: "pi-desktop/window/event/fullscreen",
     windowWorkPanelResize: "pi-desktop/window/event/workPanelResize",
@@ -582,6 +614,7 @@ export const IPC = {
     notificationSound: "pi-desktop/notification/event/sound",
     plansChanged: "pi-desktop/plans/event/changed",
     modesChanged: "pi-desktop/modes/event/changed",
+    goalsChanged: "pi-desktop/goals/event/changed",
     modesCatalogChanged: "pi-desktop/modes/event/catalogChanged",
     todosChanged: "pi-desktop/todos/event/changed",
     providersOauth: "pi-desktop/providers/oauth/event",

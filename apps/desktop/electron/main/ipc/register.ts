@@ -1,7 +1,7 @@
 import { registerImageIpc } from "../images/ipc";
 import { join } from "node:path";
 import { dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from "electron";
-import { err, ErrorCodes, IPC, ok, type LifecycleDialogChoice, type Result } from "@pi-desktop/shared";
+import { err, ErrorCodes, IPC, ok, type LifecycleDialogChoice, type ModelInfo, type Result } from "@pi-desktop/shared";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
@@ -24,14 +24,17 @@ import { registerComputerIpc } from "./computer-ipc";
 import { registerJevIpc } from "./jev-ipc";
 import { registerModesIpc } from "./modes-ipc";
 import type { ModeServices } from "../runtime/mode-services";
+import { enabledModeSkills } from "../runtime/mode-skills";
 import { registerProviderIpc } from "./provider-ipc";
 import { registerScheduledIpc } from "./scheduled-ipc";
 import { registerSessionIpc } from "./session-ipc";
 import { registerCodexImportIpc } from "./codex-import-ipc";
 import { registerSettingsIpc } from "./settings-ipc";
+import { registerSidebarCollaborationIpc } from "./sidebar-collaboration-ipc";
 import { registerStorageIpc } from "../storage/ipc";
 import { registerConfigSyncIpc } from "./config-sync-ipc";
 import { registerBackgroundTasksIpc } from "./background-tasks-ipc";
+import { registerGoalsIpc } from "./goals-ipc";
 import { registerSkillsIpc } from "./skills-ipc";
 import { registerAgentImportIpc } from "./agent-import-ipc";
 import { registerRemoteHostIpc } from "./remote-host-ipc";
@@ -52,7 +55,8 @@ import type { IpcRegistrar } from "./types";
 import type { createTraySessions } from "../tray-sessions";
 import { registerMirrorCodingIpc } from "../mirrorcoding/ipc";
 import type { MirrorCodingRuntime } from "../mirrorcoding/runtime";
-import type { createTaskbarUnreadBadge } from "../taskbar-unread-badge";
+
+import { registerLanWebUiIpc } from "../lan-webui/ipc";
 
 export type RegisterIpcDependencies = {
   mirrorCoding: MirrorCodingRuntime;
@@ -64,7 +68,6 @@ export type RegisterIpcDependencies = {
   /** Push the live computer-use grant to the renderer's indicator. */
   publishComputerGrant: (grant: import("@pi-desktop/shared").ComputerGrantView | null) => void;
   traySessions: ReturnType<typeof createTraySessions>;
-  taskbarUnreadBadge: ReturnType<typeof createTaskbarUnreadBadge>;
   getSidecar: () => AgentSidecar | null;
   getAgentHostBridge: () => AgentHostBridge | null;
   /**
@@ -76,12 +79,15 @@ export type RegisterIpcDependencies = {
   getBackendRouter?: () => BackendRouter | null;
   getNotificationViewingSessionId: () => string | null;
   setNotificationViewingSessionId: (sessionId: string | null) => void;
+  setCacheWarmingViewingSession: (sessionId: string | null) => void;
+  applyForegroundCacheWarming: (settings?: { foregroundCacheWarmingEnabled?: unknown } | null) => void;
   /** The session on screen, as the shell reported it (plugin `session:activated`). */
   setActivePluginSession: (
     next: { sessionId: string; projectPath: string | null } | null,
   ) => void;
   /** The shell's answer to a composer suggestion it was offered (ADR 0333). */
   settleComposerSuggestion: (answer: ComposerSuggestionAnswer) => boolean;
+  dropPluginFile: (payload: unknown) => Promise<import("@pi-desktop/shared").ComposerPastedFile | null>;
   activeUserSubagentDocuments: (...args: any[]) => Promise<any>;
   disabledBuiltinSubagents: () => Promise<string[]>;
   disabledBuiltinSkills: () => Promise<string[]>;
@@ -123,8 +129,10 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getBackendRouter,
     getNotificationViewingSessionId,
     setNotificationViewingSessionId,
+    setCacheWarmingViewingSession,
     setActivePluginSession,
     settleComposerSuggestion,
+    dropPluginFile,
     getPluginLauncherWindow,
     togglePluginLauncher,
     openPluginMarket,
@@ -156,6 +164,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     applyDeveloperMode,
     applyPreventScreenSleep,
     applyKeepAwakeWhileRunning,
+    applyForegroundCacheWarming,
     resolveEffectiveCommandShell,
     modelsDevCatalog,
     vendorOAuth,
@@ -181,7 +190,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     markLifecycleDialogRendererReady,
     respondLifecycleDialog,
     traySessions,
-    taskbarUnreadBadge,
     executeNativeMenuAction,
     scheduledRunsBySession,
     isDevelopmentBuild,
@@ -226,7 +234,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       const result = await fn(...args);
       traySessions.observeInvoke(channel);
       dependencies.mobileSync?.observeInvoke(channel);
-      taskbarUnreadBadge.observeInvoke(channel);
       return result;
     };
     ipcHandlers.set(channel, handler);
@@ -297,9 +304,13 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getHost,
     getMainWindow,
     getViewingSessionId: getNotificationViewingSessionId,
-    setViewingSessionId: setNotificationViewingSessionId,
+    setViewingSessionId: (id, cacheWarming) => {
+      setNotificationViewingSessionId(id);
+      setCacheWarmingViewingSession(cacheWarming ? id : null);
+    },
     sendToRenderer,
   });
+  registerSidebarCollaborationIpc(registrar, getHost);
   registerSessionIpc({
     registrar,
     getHost,
@@ -317,10 +328,15 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     forgetTranscriptRewriteHistory,
     stripWinLongPrefix,
     modeCatalog: dependencies.modeServices.catalog,
+    onSessionDeleted: (sessionId) => {
+      pluginViews.closeContext({ sessionId });
+      getAgentHostBridge()?.agentHost.forgetSession(sessionId);
+    },
   });
   registerCodexImportIpc({ registrar, getHost });
   registerSettingsIpc({
     registrar,
+    sendToRenderer,
     getHost,
     getSidecar,
     dataDir,
@@ -333,6 +349,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     applyDeveloperMode,
     applyPreventScreenSleep,
     applyKeepAwakeWhileRunning,
+    applyForegroundCacheWarming,
     applyUpdatePreference: (preference) => updater.setPreference(preference),
     resolveEffectiveCommandShell,
     liveCallService,
@@ -346,8 +363,15 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     registrar,
     getHost,
   });
+  // The session's durable goal (issue #1995): five pass-through channels; the
+  // Host owns every rule and its `goals.changed` push keeps the bar current.
+  registerGoalsIpc({ registrar, getHost });
+  const invalidateCacheWarming = async () => {
+    await getSidecar()?.call("agent.invalidateCacheWarming", { all: true }).catch(() => undefined);
+  };
   registerProviderIpc({
     registrar,
+    invalidateCacheWarming,
     getHost,
     modelsDevCatalog,
     vendorOAuth,
@@ -356,7 +380,10 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     listRuntimeProviders,
     enrichProviderList,
     bindingForModel,
-    onProviderInvalidated: (providerId) => liveCallService?.invalidateProvider(providerId),
+    onProviderInvalidated: async (providerId) => {
+      await getSidecar()?.call("agent.invalidateCacheWarming", { providerId }).catch(() => undefined);
+      await liveCallService?.invalidateProvider(providerId);
+    },
   });
   registerImageIpc(registrar, mirrorCoding.images);
   registerMirrorCodingIpc({
@@ -371,7 +398,15 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     },
   });
   registerJevIpc({ registrar, logger });
-  registerModesIpc({ registrar, catalog: dependencies.modeServices.catalog, runs: dependencies.modeServices.runs });
+  registerModesIpc({
+    registrar,
+    invalidateCacheWarming,
+    catalog: dependencies.modeServices.catalog,
+    runs: dependencies.modeServices.runs,
+    // Opening a mode's `skills/` folder is the only path this feature hands to
+    // the OS, and the path is the one the catalog derived for that mode id.
+    openPath: (path) => shell.openPath(stripWinLongPrefix(path)),
+  });
   registerComputerIpc({ registrar, getHost, publishGrant: publishComputerGrant });
   registerWorktreeIpc({
     registrar,
@@ -390,6 +425,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     optionalWorkspaceRoot,
     activeUserSkills,
     disabledBuiltinSkills: runtimeDisabledBuiltinSkills,
+    modeSkills: (mode) => enabledModeSkills(dependencies.modeServices.catalog, mode).catch(() => []),
     pluginActiveInProject,
     loadComposerTemplatesCached,
   });
@@ -435,6 +471,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     setCurrentWorkspacePath,
     withGitBranch,
     stripWinLongPrefix,
+    onProjectRemoved: (projectPath) => pluginViews.closeContext({ projectPath }),
   });
 
   registerAgentExtensionIpc({
@@ -516,6 +553,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   registerMcpIpc({
     registrar,
     getHost,
+    invalidateCacheWarming,
     userMcp,
     oauth: mcpOAuth,
     currentWorkspacePath,
@@ -527,6 +565,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
 
 
   registerSkillsIpc({
+    modeCatalog: dependencies.modeServices.catalog,
     registrar,
     getHost,
     searchSkillMarket,
@@ -544,6 +583,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   registerAgentImportIpc({
     registrar,
     getHost,
+    invalidateCacheWarming,
     sendToRenderer,
     refreshUserMcp,
     currentWorkspacePath,
@@ -561,6 +601,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getPluginPanelTheme,
     setActivePluginSession,
     settleComposerSuggestion,
+    dropPluginFile,
   });
   registerPluginLauncherIpc({
     registrar,
@@ -602,9 +643,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   });
 
   registerStartupAnimationIpc({ registrar, dataDir, stripWinLongPrefix });
-
-
-  return async (channel: string, args: readonly unknown[] = []) => {
+  const invokeInternal = async (channel: string, args: readonly unknown[] = []) => {
     const handler = ipcHandlers.get(channel);
     if (!handler) {
       throw Object.assign(new Error(`IPC channel is not available to external agents: ${channel}`), {
@@ -613,4 +652,33 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     }
     return handler(...args);
   };
+
+  registerLanWebUiIpc({
+    registrar,
+    dataDir,
+    sendToRenderer,
+    log: (level, message, data) => logger.app("runtime", level, message, data === undefined ? undefined : { data }),
+    workspace: {
+      getHost,
+      getBridge: () => getAgentHostBridge(),
+      invoke: (channel, args) => invokeInternal(channel, args),
+      acquireSessionOperation,
+      readCachedModels: async (providerId) => {
+        const result: { models: ModelInfo[] } = await invokeInternal(IPC.invoke.providersListModels, [{ providerId, source: "cache" }]);
+        return result.models;
+      },
+      channels: {
+        sessionCreate: IPC.invoke.sessionCreate,
+        sessionConfigure: IPC.invoke.sessionConfigure,
+        sessionRename: IPC.invoke.sessionRename,
+        projectGroupRename: IPC.invoke.projectGroupRename,
+        agentAbort: IPC.invoke.agentAbort,
+        toolResolvePermission: IPC.invoke.toolResolvePermission,
+      },
+      activeTurns,
+      isTurnDispatchable,
+    },
+  });
+
+  return invokeInternal;
 }

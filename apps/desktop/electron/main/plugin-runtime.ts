@@ -62,6 +62,7 @@ import {
   validateMcpServer,
   type ClipboardHistoryEntry,
   type PluginActiveSession,
+  type PluginContextCardInput, type PluginContextCardActionInput,
   type PluginCompleteInput,
   type PluginCompleteResult,
   type PluginFsMode,
@@ -105,6 +106,10 @@ import {
   type PluginComposerTransformMeta,
   type PluginWorkspaceInfo,
   BUILTIN_SPEECH_PROTOCOL_IDS,
+  DEFAULT_FONT_SCALE,
+  isBrowserAction,
+  type BrowserAction,
+  workPanelViews,
 } from "@pi-desktop/shared";
 import {
   previewFile,
@@ -144,6 +149,12 @@ import {
   type PluginShortcutRegistry,
 } from "./plugin-shortcut-registry";
 import { repairImportedExtensionWrapper } from "./imported-plugin-wrapper";
+import {
+  type PluginDesktopConsentAnswer,
+  PluginDesktopConsentGrants,
+  canRememberDesktopConsent,
+  normalizeDesktopConsentAnswer,
+} from "./plugin-desktop-consent-grants";
 import {
   migrateLegacyPromptEnhancementSettings,
   PROMPT_ENHANCEMENT_PLUGIN_ID,
@@ -277,6 +288,8 @@ export type PluginPanelRequest = {
 };
 
 export type PluginPanelBridgeContext = {
+  /** Web contents identity supplied by the Main IPC handler. */
+  senderId?: number;
   /** Absolute path recorded by the panel preload for a real drop gesture. */
   droppedPath?: string;
 };
@@ -325,7 +338,11 @@ export type PluginDesktopConsentRequest = {
   description: string;
   /** Positional arguments as the plugin supplied them (secret-stripped later). */
   args: unknown[];
+  /** Whether the dialog may offer "Allow until quit" for this operation. */
+  offerSession?: boolean;
 };
+
+export type { PluginDesktopConsentAnswer };
 
 export type PluginHostServices = {
   getWorkspacePath: () => string | null;
@@ -379,6 +396,7 @@ export type PluginHostServices = {
    * remove). Host should notify the renderer and refresh panel appearance.
    */
   onPluginThemesChanged?: (pluginId: string) => void;
+  onPluginSettingsChanged?: (pluginId: string) => void; refreshContextCard?: (loaded: LoadedPlugin, id: unknown, sessionId: unknown) => void;
   showToast: (message: string, level?: "info" | "warn" | "error") => void;
   notify: (input: { title: string; body?: string }) => void;
   getNotificationPermission: () => PluginNotificationPermission | Promise<PluginNotificationPermission>;
@@ -421,7 +439,9 @@ export type PluginHostServices = {
    * user decides here. Without this service every dangerous operation from a
    * plugin is refused, which is the safe default for a headless host.
    */
-  confirmDesktopControl?: (request: PluginDesktopConsentRequest) => Promise<boolean>;
+  confirmDesktopControl?: (
+    request: PluginDesktopConsentRequest,
+  ) => Promise<boolean | PluginDesktopConsentAnswer>;
   audit?: (entry: Record<string, unknown>) => void;
   /**
    * Blocking, native consent for a file access the manifest did not declare.
@@ -495,7 +515,8 @@ export type PluginHostServices = {
       sessionId?: string,
       tabId?: string,
     ) => Promise<unknown>;
-    action: (action: "back" | "forward" | "reload" | "stop", sessionId?: string, tabId?: string) => void;
+    action: (action: BrowserAction, sessionId?: string, tabId?: string) => void;
+    setAudioMutedFromChrome: (senderId: number | undefined, payload?: Record<string, unknown>) => { ok: boolean };
     setBounds: (pluginId: string, hole: unknown) => unknown;
     setVisible: (pluginId: string, visible: boolean) => void;
     getState: (sessionId?: string, tabId?: string) => unknown;
@@ -509,7 +530,11 @@ export type PluginHostServices = {
     click: (uid: string, sessionId?: string, tabId?: string) => Promise<void>;
     fill: (uid: string, text: string, sessionId?: string, tabId?: string) => Promise<void>;
     evaluate: (expression: string, sessionId?: string, tabId?: string) => Promise<unknown>;
-    console: (limit?: number, sessionId?: string, tabId?: string) => unknown;
+    console: (
+      limit?: number,
+      sessionId?: string,
+      tabId?: string,
+    ) => Promise<{ messages: unknown[] }>;
     cdp: (method: string, params?: unknown, sessionId?: string, tabId?: string) => Promise<unknown>;
   };
   onPluginUnload?: (pluginId: string) => void;
@@ -901,6 +926,7 @@ type LoadedPlugin = {
   pending: Map<string, PendingCall>;
   nextCallId: number;
   disposing: boolean;
+  ready: boolean;
 };
 
 type PluginApiError = Error & { code?: string };
@@ -1430,12 +1456,13 @@ function resolveWindowCornerRadius(value: unknown): number | undefined {
 }
 
 /** Default spawner: an Electron utilityProcess per plugin. */
-const spawnUtilityProcess: PluginProcessSpawner = async ({ pluginId, entry }) => {
-  const { utilityProcess } = await import("electron");
+const spawnUtilityProcess: PluginProcessSpawner = async ({ pluginId, entry, pluginPath }) => {
+  const { app, utilityProcess } = await import("electron");
+  const env = pluginChildEnv(pluginId, pluginPath, app.isPackaged ? process.resourcesPath : undefined);
   const child = utilityProcess.fork(entry, [], {
     serviceName: `pi-plugin-${pluginId.replace(/[^a-zA-Z0-9._-]/g, "_")}`,
     stdio: "pipe",
-    env: pluginChildEnv(pluginId),
+    env,
   });
   return {
     postMessage: (message) => child.postMessage(message),
@@ -1535,6 +1562,11 @@ export class PluginRuntime {
    * session would be a standing permission nobody reviewed.
    */
   private fsConsent = new Map<string, Set<string>>();
+  /**
+   * Desktop operations the user allowed a plugin until quit. In memory only,
+   * and dropped when the plugin is explicitly stopped.
+   */
+  private desktopConsent = new PluginDesktopConsentGrants();
   /** Cached write ledgers, keyed by plugin id. */
   private writeLedgers = new Map<string, Record<string, number>>();
   private nextBusSubscription = 1;
@@ -1934,6 +1966,16 @@ export class PluginRuntime {
       });
   }
 
+  /** Fixed process hooks only; never consult the command or panel bridges. */
+  callContextCard(plugin: LoadedPlugin, input: PluginContextCardInput | PluginContextCardActionInput, signal?: AbortSignal) {
+    if (!plugin.ready || plugin.disposing || this.loaded.get(plugin.manifest.id) !== plugin || !plugin.permissions.has("ui.contextCards")) {
+      throw apiError("PERMISSION_DENIED", "Context card plugin is unavailable");
+    }
+    const action = "action" in input;
+    return this.sendToChild(plugin, { t: "call", method: action ? "contextCards.action" : "contextCards.items", payload: input },
+      action ? 3000 : 1200, signal);
+  }
+
   getLoaded(pluginId: string): LoadedPlugin | undefined {
     return this.loaded.get(pluginId);
   }
@@ -2283,6 +2325,7 @@ export class PluginRuntime {
       pending: new Map(),
       nextCallId: 1,
       disposing: false,
+      ready: false,
     };
     this.loaded.set(manifest.id, loaded);
 
@@ -2328,10 +2371,9 @@ export class PluginRuntime {
     this.registerThemes(loaded);
     await this.registerMcpServers(loaded);
     await this.startServices(loaded);
-    // After the child's `onLoad`, so the plugin's commands already exist: a
-    // declared shortcut whose command was never registered is reported and
-    // skipped rather than held against a command that cannot run.
+    // Shortcut commands must already have been registered by the child's onLoad.
     this.registerDeclaredShortcuts(loaded);
+    loaded.ready = true;
     this.services.audit?.({
       pluginId: manifest.id,
       api: "plugin.load.success",
@@ -2354,7 +2396,10 @@ export class PluginRuntime {
       loaded.disposing = true;
       this.toolInvocations.cancelOwner(loaded, "Plugin unloaded");
       // An explicit stop ends supervision; a supervisor-driven reload keeps it.
-      if (!this.restarting.has(pluginId)) this.cancelRestarts(pluginId);
+      if (!this.restarting.has(pluginId)) {
+        this.cancelRestarts(pluginId);
+        this.desktopConsent.revoke(pluginId);
+      }
       await this.stopServices(loaded);
     }
     if (loaded?.child) {
@@ -2558,17 +2603,9 @@ export class PluginRuntime {
   ): Promise<unknown> {
     const loaded = this.loaded.get(pluginId);
     if (!loaded) throw apiError("NOT_FOUND", `plugin not loaded: ${pluginId}`);
-    if (PANEL_SKILL_CHANNELS.has(channel)) {
-      return this.sendToChild(
-        loaded,
-        {
-          t: "call",
-          method: "panel.invoke",
-          payload: { channel, payload: payload ?? {} },
-        },
-        PLUGIN_PANEL_TIMEOUT_MS,
-      );
-    }
+    const forwardToPanel = () => this.sendToChild(loaded,
+      { t: "call", method: "panel.invoke", payload: { channel, payload: payload ?? {} } }, PLUGIN_PANEL_TIMEOUT_MS);
+    if (PANEL_SKILL_CHANNELS.has(channel)) return forwardToPanel();
     const api = this.hostApi(loaded);
     switch (channel) {
       case "ui.showToast":
@@ -2701,6 +2738,9 @@ export class PluginRuntime {
         return this.invokeBrowser(loaded, "navigate", payload);
       case "browser.action":
         return this.invokeBrowser(loaded, "action", payload);
+      case "pi.browser.setAudioMuted":
+        this.assertPermission(loaded, "browser.cdp");
+        return this.services.browser?.setAudioMutedFromChrome(context?.senderId, payload);
       case "browser.setBounds":
         return this.invokeBrowser(loaded, "setBounds", payload);
       case "browser.setVisible":
@@ -2728,15 +2768,7 @@ export class PluginRuntime {
         // implement itself is forwarded to the plugin's onPanelInvoke so
         // plugins can define their own panel↔main-process channels
         // (e.g. the domain manager's "domain.sync" data bridge).
-        return this.sendToChild(
-          loaded,
-          {
-            t: "call",
-            method: "panel.invoke",
-            payload: { channel, payload: payload ?? {} },
-          },
-          PLUGIN_PANEL_TIMEOUT_MS,
-        );
+        return forwardToPanel();
     }
   }
 
@@ -2824,9 +2856,8 @@ export class PluginRuntime {
     }
     if (message.t === "call") {
       void this.toolInvocations.run(loaded, message.invocationId, async () => {
-        if (this.loaded.get(loaded.manifest.id) !== loaded) {
-          throw apiError("PLUGIN_UNLOADED", "Plugin host process is no longer active");
-        }
+        if (this.loaded.get(loaded.manifest.id) !== loaded) { throw apiError("PLUGIN_UNLOADED", "Plugin host process is no longer active"); }
+        if (message.api === "ui.refreshContextCard") return this.services.refreshContextCard?.(loaded, message.args?.[0], message.args?.[1]);
         return this.dispatchHostCall(loaded, String(message.api ?? ""), message.args ?? []);
       })
         .then((value) =>
@@ -4736,7 +4767,9 @@ export class PluginRuntime {
     input?: PluginRevealViewInput,
   ): Promise<void> {
     this.assertPermission(loaded, "ui.view");
-    const views = loaded.manifest.contributes?.views ?? [];
+    // A sidebar page is a navigation destination the user opens; a plugin
+    // cannot raise it, and it never makes an omitted `viewId` ambiguous.
+    const views = workPanelViews(loaded.manifest.contributes?.views ?? []);
     if (views.length === 0) {
       throw apiError("NOT_FOUND", "plugin does not declare a work panel view");
     }
@@ -5018,15 +5051,8 @@ export class PluginRuntime {
           path: payload?.path != null ? String(payload.path) : undefined,
         });
       case "action": {
-        const action = String(payload?.action ?? "");
-        if (
-          action === "back" ||
-          action === "forward" ||
-          action === "reload" ||
-          action === "stop"
-        ) {
-          api.action(action);
-        }
+        const action = payload?.action;
+        if (isBrowserAction(action)) api.action(action);
         return { ok: true };
       }
       case "setBounds":
@@ -5694,6 +5720,9 @@ export class PluginRuntime {
             base: "system",
             locale: this.services.getLocale?.() ?? "en",
             pluginTheme: null,
+            // The host always fills `fontScale`; this fallback serves a services
+            // object that predates the field, so plugin math keeps a sane 1×.
+            fontScale: DEFAULT_FONT_SCALE,
           },
         setTheme: async (themeId: string) => {
           this.assertPermission(loaded, "ui.theme");
@@ -5857,6 +5886,7 @@ export class PluginRuntime {
           const current = await this.hostApi(loaded).plugin.getSettings();
           const next = { ...current, ...partial };
           writeFileSync(join(dataPath(), "settings.json"), JSON.stringify(next, null, 2), "utf8");
+          if (JSON.stringify(current) !== JSON.stringify(next)) this.services.onPluginSettingsChanged?.(pluginId);
         },
         getDataPath: async () => dataPath(),
       },
@@ -6020,20 +6050,28 @@ export class PluginRuntime {
               );
             }
             const consent = this.services.confirmDesktopControl;
-            const granted = consent
-              ? await consent({
-                  pluginId,
-                  pluginName: resolvePluginLocalizedString(
-                    loaded.manifest.name,
-                    this.services.getLocale?.(),
-                    pluginId,
-                  ),
-                  operation,
-                  description: operationInfo.description,
-                  args,
-                })
-              : false;
-            if (!granted) {
+            const remembered = this.desktopConsent.has(pluginId, operation);
+            const answer: PluginDesktopConsentAnswer = remembered
+              ? "session"
+              : consent
+                ? normalizeDesktopConsentAnswer(
+                    await consent({
+                      pluginId,
+                      pluginName: resolvePluginLocalizedString(
+                        loaded.manifest.name,
+                        this.services.getLocale?.(),
+                        pluginId,
+                      ),
+                      operation,
+                      description: operationInfo.description,
+                      args,
+                      offerSession: canRememberDesktopConsent(operation),
+                    }),
+                    operation,
+                  )
+                : "deny";
+            if (answer === "session") this.desktopConsent.grant(pluginId, operation);
+            if (answer === "deny") {
               this.services.audit?.({
                 pluginId,
                 api: "desktop.invoke",
@@ -6716,18 +6754,13 @@ export class PluginRuntime {
           });
           return result;
         },
-        action: (input: "back" | "forward" | "reload" | "stop" | { action?: string }) => {
+        action: (input: BrowserAction | { action?: string }) => {
           this.assertPermission(loaded, "browser.cdp");
           if (!this.services.browser) {
             throw apiError("UNAVAILABLE", "browser host missing");
           }
-          const action = typeof input === "string" ? input : String(input?.action ?? "");
-          if (
-            action === "back" ||
-            action === "forward" ||
-            action === "reload" ||
-            action === "stop"
-          ) {
+          const action = typeof input === "string" ? input : input?.action;
+          if (isBrowserAction(action)) {
             this.services.browser.action(action, this.browserSessionId(pluginId) ?? browserContext?.sessionId, browserContext?.tabId);
           }
         },
@@ -6818,7 +6851,7 @@ export class PluginRuntime {
           });
           return this.services.browser.evaluate(expression, this.browserSessionId(pluginId) ?? browserContext?.sessionId, browserContext?.tabId);
         },
-        console: (input?: number | { limit?: number }) => {
+        console: async (input?: number | { limit?: number }) => {
           this.assertPermission(loaded, "browser.cdp");
           if (!this.services.browser) {
             throw apiError("UNAVAILABLE", "browser host missing");

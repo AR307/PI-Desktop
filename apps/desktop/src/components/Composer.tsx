@@ -18,15 +18,19 @@ import type {
   PermissionMode,
 } from "@pi-desktop/shared";
 import {
+  KEYBOARD_SHORTCUTS,
   imageGenerationBindings,
   initialThinkingLevelForBinding,
   initialThinkingLevelForUnmatchedModel,
   isImageOnlyChatModel,
+  keybindingDisplayParts,
   normalizeLargePasteThreshold,
+  resolveKeybinding,
+  type ShortcutPlatform,
 } from "@pi-desktop/shared";
 import { useAppStore } from "../stores/app-store";
 import { latestTurnContextInspector } from "../lib/latest-turn-context";
-import { isActivePlanExecution } from "../lib/plan-mode-state";
+import { isActivePlanExecution, pendingRevisionPlan } from "../lib/plan-mode-state";
 import { headAsk, queuedAskCount } from "../lib/pending-asks";
 import type { QueuedPrompt } from "../lib/queued-prompts";
 import { composerModelDisplayName, sameComposerModelId } from "../lib/composer-models";
@@ -41,10 +45,10 @@ import { AskToolCard } from "./AskToolCard";
 import { PlanApprovalBar } from "./PlanApprovalBar";
 import { TaskDock } from "./TaskDock";
 import { ModeRunStatusBar } from "../features/modes/ModeRunStatusBar";
+import { GoalBar } from "../features/goals/GoalBar";
 import {
   COMPOSER_MAX_VISIBLE_ROWS,
   COMPOSER_MIN_HEIGHT_PX,
-  PLACEHOLDER_KEYS,
   cssPixels,
   isPermissionMode,
   isThinkingLevel,
@@ -66,6 +70,7 @@ import { useComposerModelMenu } from "../features/chat/composer/hooks/useCompose
 import { useVoiceInput } from "../features/voice/useVoiceInput";
 import { ComposerToolbar } from "../features/chat/composer/ComposerToolbar";
 import { ComposerStatus } from "../features/chat/composer/ComposerStatus";
+import { useComposerPlaceholder } from "../hooks/useComposerPlaceholder";
 
 const EMPTY_QUEUED_PROMPTS: QueuedPrompt[] = [];
 
@@ -89,6 +94,7 @@ export function Composer({
   const globalSessionId = useAppStore((s) => s.activeSessionId);
   const activeSessionId = targetSessionId ?? globalSessionId;
   const sendPrompt = useAppStore((s) => s.sendPrompt);
+  const sendPlanRevision = useAppStore((s) => s.sendPlanRevision);
   const steerPrompt = useAppStore((s) => s.steerPrompt);
   const removeQueue = useAppStore((s) => s.removeQueuedPrompt);
   const removeQueuedPrompt = (id: string) => removeQueue(id, activeSessionId);
@@ -101,6 +107,9 @@ export function Composer({
   const abortSession = useAppStore((s) => s.abort);
   const abort = () => abortSession(activeSessionId);
   const isRunning = useAppStore((s) => activeSessionId ? !!s.runningSessions[activeSessionId] : false);
+  const agentStatus = useAppStore((s) =>
+    activeSessionId ? s.agentStatuses[activeSessionId] : undefined,
+  );
   const planningState = useAppStore((s) =>
     activeSessionId ? s.planningStates[activeSessionId] : undefined,
   );
@@ -160,6 +169,12 @@ export function Composer({
   const planCheckpoint = useAppStore((s) =>
     activeSessionId ? s.planCheckpoints[activeSessionId] : undefined,
   );
+  const pendingPlan = useAppStore((s) =>
+    s.activeSessionId ? s.pendingPlans[s.activeSessionId] : undefined,
+  );
+  const approvalPending = planCheckpoint?.status === "pending";
+  const revisionPlan = pendingRevisionPlan(activeSessionSummary, planCheckpoint, pendingPlan);
+  const approvalBlocksInput = approvalPending && !revisionPlan;
   const pendingAsk = useAppStore((s) =>
     headAsk(s.pendingAsks, activeSessionId),
   );
@@ -193,7 +208,7 @@ export function Composer({
     prefill,
     t,
     invalidateComposerTransforms,
-    inputBlocked: planCheckpoint?.status === "pending" || nativeInputBlocked,
+    inputBlocked: approvalBlocksInput || nativeInputBlocked,
   });
   const {
     ref,
@@ -208,7 +223,6 @@ export function Composer({
     setComposing,
     inputFocused,
     setInputFocused,
-    placeholderIndex,
     activeFileReferences,
     fileReferencesRef,
     applyEditorDraft,
@@ -229,13 +243,12 @@ export function Composer({
     draft,
   });
 
-  const approvalPending = planCheckpoint?.status === "pending";
   const largePasteThreshold = normalizeLargePasteThreshold(
     settings?.largePasteThreshold,
   );
   const attachments = useComposerAttachments({
-    inputBlocked: approvalPending || nativeSession,
-    attachmentsAllowed,
+    inputBlocked: approvalBlocksInput || nativeSession,
+    attachmentsAllowed: attachmentsAllowed && !approvalPending,
     activeSessionId,
     draftKey,
     largePasteThreshold,
@@ -266,9 +279,10 @@ export function Composer({
   } = attachments;
   const executionActive = isActivePlanExecution(planCheckpoint);
   const runActive = isRunning || executionActive;
-  const inputBlocked = approvalPending || pasting || nativeInputBlocked;
+  const inputBlocked = approvalBlocksInput || pasting || nativeInputBlocked;
   const controlsBlocked = approvalPending || nativeSession || !sessionAllows(capabilitySession, "canConfigureModel");
-  const sendBlocked = approvalPending || pasting || nativeInputBlocked;
+  // SubmitPlan terminates its turn. Wait for its terminal event before starting the revision.
+  const sendBlocked = inputBlocked || (Boolean(revisionPlan) && isRunning);
   // Edit returns one queued row to the composer. The row is removed and its
   // captured draft becomes the input, so the input must be empty first: the
   // live read is the only current source (the draft cache is not per keystroke).
@@ -279,11 +293,54 @@ export function Composer({
     }
     editQueuedPrompt(id);
   };
-  const placeholderKeys = PLACEHOLDER_KEYS[variant];
-  const placeholderKey =
-    placeholderKeys[placeholderIndex % placeholderKeys.length] ?? placeholderKeys[0];
-  const placeholderText = t(placeholderKey);
-
+  const waitingForFirstResponse =
+    isRunning && agentStatus?.activity?.phase === "waiting-model";
+  const composerPlaceholder = useComposerPlaceholder({
+    activeSessionId,
+    running: isRunning,
+    messages: liveMessages,
+    waitingForFirstResponse,
+  });
+  const shortcutDefinition = KEYBOARD_SHORTCUTS.find(
+    (shortcut) => shortcut.id === "openPluginLauncher",
+  );
+  const shortcutPlatform = (window.piDesktop?.platform ?? "darwin") as ShortcutPlatform;
+  const shortcutBinding = shortcutDefinition
+    ? resolveKeybinding(shortcutDefinition, settings?.keybindings, shortcutPlatform)
+    : null;
+  const shortcutLabel = shortcutBinding
+    ? keybindingDisplayParts(shortcutBinding, shortcutPlatform).join(
+        shortcutPlatform === "darwin" ? "" : "+",
+      )
+    : t("settings.shortcutUnbound");
+  const compactHintKeys = [
+    "chat.placeholderPluginShortcut",
+    "chat.placeholderPluginPurpose",
+    "chat.placeholderFunctionalHint",
+  ] as const;
+  const compactHintKey = compactHintKeys[composerPlaceholder.compactIndex % compactHintKeys.length];
+  const compactHintText = t(compactHintKey, { shortcut: shortcutLabel });
+  const runtimeMetrics = composerPlaceholder.metrics;
+  const placeholderText = revisionPlan
+    ? t("plan.revisionPrompt")
+    : isRunning
+      ? runtimeMetrics?.ttftMs === undefined
+        ? t("chat.placeholderRuntimeWaiting")
+        : runtimeMetrics.tps === undefined
+          ? t("chat.placeholderRuntimeMetricsTpsWaiting", {
+              seconds: (runtimeMetrics.ttftMs / 1000).toFixed(1),
+            })
+          : t(
+              runtimeMetrics.estimated
+                ? "chat.placeholderRuntimeMetricsEstimated"
+                : "chat.placeholderRuntimeMetrics",
+              {
+                seconds: (runtimeMetrics.ttftMs / 1000).toFixed(1),
+                tps: runtimeMetrics.tps,
+              },
+            )
+      : compactHintText;
+  const placeholderRotationKey = `${variant}-${composerPlaceholder.compactIndex}-${placeholderText}`;
   const textareaMetricsRef = useRef<{ lineHeight: number; verticalChrome: number } | null>(null);
   const appliedHeightRef = useRef<number | null>(null);
   const appliedOverflowRef = useRef<string | null>(null);
@@ -477,12 +534,12 @@ export function Composer({
     modelReady,
     invalidateComposerTransforms,
     sendBlocked,
-    localCommandsAllowed: localToolsAllowed,
+    localCommandsAllowed: localToolsAllowed && !approvalPending,
     steeringAllowed: sessionAllows(capabilitySession, "canSteer"),
     pasting,
     activeFileReferences,
     t,
-    sendPrompt,
+    sendPrompt: revisionPlan ? (content, draft) => sendPlanRevision(revisionPlan, content, draft) : sendPrompt,
     steerPrompt,
     sendQueuedNow,
     queuedPrompts,
@@ -503,7 +560,7 @@ export function Composer({
   // leave history browsing before the draft is cleared.
   const submitFromComposer = (steering?: boolean) => {
     inputHistory.exitBrowsing();
-    return submit(steering);
+    return submit(revisionPlan ? false : steering);
   };
 
   // Keep the legacy listener for already-started or IPC-owned Dictation, but
@@ -524,8 +581,9 @@ export function Composer({
     value,
     cursor,
     composing,
-    enabled: !inputBlocked && localToolsAllowed,
-    agentsEnabled: mode === "agent",
+    enabled: !inputBlocked && !approvalPending && localToolsAllowed,
+    agentsEnabled: mode !== "plan" && mode !== "goal",
+    agentMode: mode,
     referenceSessionId,
     fileReferencesRef,
     applyEditorDraft,
@@ -534,7 +592,7 @@ export function Composer({
   });
 
   // Plugin draft and attachment actions reach this composer while it takes input.
-  usePluginComposerBridge({ ...draft, inputBlocked, enabled: localToolsAllowed && !targetSessionId });
+  usePluginComposerBridge({ ...draft, inputBlocked: inputBlocked || approvalPending, enabled: localToolsAllowed && !targetSessionId });
   // A plugin may have offered one line for this empty draft; it shows in the
   // placeholder layer and `Tab` takes it (ADR 0333).
   const suggestion = useComposerSuggestion();
@@ -575,6 +633,9 @@ export function Composer({
             header, so the gate now covers both the way it already covered the
             todo dock. */}
         {activeSessionId && localToolsAllowed ? <TaskDock sessionId={activeSessionId} /> : null}
+        {/* The durable goal sits above the run that carries it: the goal is the
+            longer-lived thing, the run reports on this execution of it. */}
+        {activeSessionId ? <GoalBar sessionId={activeSessionId} /> : null}
         {activeSessionId ? <ModeRunStatusBar sessionId={activeSessionId} /> : null}
         {planCheckpoint?.status === "pending" ? (
           <PlanApprovalBar proposal={planCheckpoint} />
@@ -627,13 +688,15 @@ export function Composer({
             inputRef={ref}
             value={value}
             placeholderText={image.active ? t("images.prompt") : placeholderText}
-            placeholderKey={`${variant}-${placeholderIndex}-${placeholderText}`}
+            placeholderKey={placeholderRotationKey}
+            placeholderRotating={!isRunning && !revisionPlan}
+            placeholderIndex={composerPlaceholder.compactIndex}
             inputBlocked={inputBlocked || image.running || image.busy}
             pasting={pasting}
             enterToSend={enterToSend}
             runActive={runActive}
             composerAc={completions.ac}
-            suggestion={targetSessionId ? null : suggestion}
+            suggestion={targetSessionId || approvalPending ? null : suggestion}
             onPaste={pasteClipboardFiles}
             onAcceptCompletion={completions.acceptCompletion}
             onSubmit={(steering) => void submitFromComposer(steering)}
@@ -689,6 +752,7 @@ export function Composer({
             value={value}
             modelReady={image.active ? image.ready : modelReady}
             sendBlocked={sendBlocked || (image.active && (image.busy || image.running))}
+            revisingPlan={Boolean(revisionPlan)}
             composerTransforms={composerTransforms}
             activeTransformKey={composerTransformController.activeTransformKey}
             undoTransform={composerTransformController.undo?.transform ?? null}

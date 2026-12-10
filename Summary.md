@@ -2005,3 +2005,18 @@ results are recorded in docs/releases/0.21.0-beta.5-validation.md.
   in isolated Electron. Verify the NSIS payload with 800 fixture sessions and the
   portable launcher through an actual local-provider chat. Record Windows-only
   qualification and the disabled hosted CI in the prerelease validation report.
+
+## 2026-12-10 - Upstream integration and model group status
+
+- Integrate upstream main `a56209864` (0.25.0-beta.3, Pi 1.8.0) while retaining
+  MirrorCoding routes, Gemini replay, Ultra, mobile sync, side chats and capture.
+- Reopen the chosen model's group page and keep reasoning, Ultra, Fast and
+  Claude cache duration together. Show group metrics above 60 compact bars.
+- Preserve independent delegate lifetimes through upstream permission and
+  history refactors. Carry group routing, quoted queue entries, sync revisions
+  and paginated content limits through the new shared boundaries.
+- Verify production group status through Pi OAuth: HTTP 200, all ten catalog
+  groups matched, 60 minute slots each and a 120-minute cache window.
+- Prepare `0.25.0-beta.3.mc.1` for the user-approved stable channel with Windows
+  x64 and unsigned macOS arm64/x64 packages. Record final checks and publication
+  evidence in the release validation report.

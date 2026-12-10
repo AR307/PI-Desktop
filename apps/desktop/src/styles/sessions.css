@@ -739,12 +739,63 @@
   border-radius: var(--radius-sm);
 }
 
+/* A section heading that lives inside the scrolling group list, used when a
+   second group set follows the first (host project groups). It carries the same
+   label styling and the same 8px section gap as `.sidebar-list-toolbar`, and
+   its 2px side padding lands on the toolbar's 4px label inset once the list's
+   own `px-0.5` is added. */
+.sidebar-list-subheader {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-height: 24px;
+  padding: 8px 2px 0;
+  border-radius: var(--radius-sm);
+}
+
 .sidebar-list-label {
   color: var(--ds-text-muted);
   font-size: var(--text-sm); /* section labels less micro */
   font-weight: var(--font-weight-medium);
   letter-spacing: var(--tracking-wide);
   text-transform: uppercase;
+}
+
+/* A section label that is also its own fold control. It keeps the label's
+   typography and gains the disclosure chevron the project groups use, so the
+   Recent sessions header folds with the same gesture as a project row. */
+.sidebar-list-disclosure {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 4px 2px 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  user-select: none;
+}
+
+/* Without the fold permission the caption keeps the label typography but is
+   not a control: no chevron, no hover, no focus ring. */
+.sidebar-list-disclosure.is-static {
+  cursor: default;
+}
+
+.sidebar-list-disclosure:hover .sidebar-list-label,
+.sidebar-list-disclosure:focus-visible .sidebar-list-label {
+  color: var(--ds-text-primary);
+}
+
+.sidebar-list-disclosure:focus-visible {
+  outline: 1px solid var(--ds-accent);
+  outline-offset: 1px;
+}
+
+.sidebar-list-disclosure svg {
+  flex: 0 0 auto;
+  color: var(--ds-text-muted);
 }
 
 /* CJK has no case and wide tracking splits glyphs unnaturally. */
@@ -966,6 +1017,9 @@
   list-style: none;
   margin: 0;
   padding: 0;
+  max-height: 11rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .sidebar-session-hover-card-session-link {

@@ -39,6 +39,15 @@ export function delegateFastRequested(message: UiMessage): boolean {
   return !!payload && typeof payload === "object" && (payload as { fast?: unknown }).fast === true;
 }
 
+/** What this delegation is for: the short label the model wrote, else its brief. */
+export function delegateDescription(message: UiMessage): string {
+  const args = message.toolArgs;
+  if (!args || typeof args !== "object" || Array.isArray(args)) return "";
+  const { description, task } = args as { description?: unknown; task?: unknown };
+  const text = typeof description === "string" && description.trim() ? description : task;
+  return typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
+}
+
 /** Effective thinking level resolved for this delegation, from the Task result.
  * `off` and `omit` deliberately have no visible suffix. */
 export function delegateThinkingLevel(message: UiMessage): ThinkingLevel | undefined {
