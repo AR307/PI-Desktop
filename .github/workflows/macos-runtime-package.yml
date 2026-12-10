@@ -1,0 +1,105 @@
+name: Package verified ARM app with final runtime
+
+on:
+  push:
+    branches: [codex/package-desktop-arm64-runtime-20261211]
+    paths: ['.github/workflows/macos-runtime-package.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  package:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      ARM_SOURCE: 80702fdfb8242c5c766c1c245210c7e654281b5e
+      FINAL_SOURCE: aed2a100de7224857985061a50860041f40f2c48
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48542096548
+          name: PI-Desktop-mac-arm64-80702fdfb8242c5c766c1c245210c7e654281b5e
+          path: artifacts/arm-source
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48548555197
+          name: PI-Desktop-mac-x64-aed2a100de7224857985061a50860041f40f2c48
+          path: artifacts/final-x64
+      - name: Install locked packaging tools
+        run: pnpm install --frozen-lockfile
+      - name: Prepare verified native app and final runtime
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          import os, subprocess
+          changed = subprocess.check_output(['git', 'diff', '--name-only', os.environ['ARM_SOURCE'], os.environ['FINAL_SOURCE']], text=True).splitlines()
+          product = [p for p in changed if not (p.startswith(('docs/', 'scripts/', '.github/', 'apps/desktop/test/')) or p == 'Summary.md' or p.endswith('.test.ts'))]
+          assert product == ['packages/agent-runtime/src/runtime.ts'], product
+          print('Only product change: packages/agent-runtime/src/runtime.ts')
+          PY
+          mkdir -p "$RUNNER_TEMP/pi-arm-runtime/arm" "$RUNNER_TEMP/pi-arm-runtime/x64"
+          ditto -x -k artifacts/arm-source/*-arm64-mac.zip "$RUNNER_TEMP/pi-arm-runtime/arm"
+          ditto -x -k artifacts/final-x64/*-x64-mac.zip "$RUNNER_TEMP/pi-arm-runtime/x64"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { createRequire } from 'node:module';
+          import { join } from 'node:path';
+          import { readdirSync } from 'node:fs';
+          const require = createRequire(join(process.cwd(), 'apps/desktop/package.json'));
+          const builderRequire = createRequire(require.resolve('electron-builder'));
+          const appBuilderRequire = createRequire(builderRequire.resolve('app-builder-lib'));
+          const asar = appBuilderRequire('@electron/asar');
+          const root = join(process.env.RUNNER_TEMP, 'pi-arm-runtime');
+          const resources = arch => join(root, arch, 'PI-Desktop.app/Contents/Resources');
+          const archive = arch => join(resources(arch), 'app.asar');
+          const files = arch => asar.listPackage(archive(arch)).filter(p => p.startsWith('/out/') && !asar.statFile(archive(arch), p).files).sort();
+          assert.deepEqual(files('arm'), files('x64'));
+          for (const path of files('arm')) assert.deepEqual(asar.extractFile(archive('arm'), path), asar.extractFile(archive('x64'), path), path);
+          for (const arch of ['arm', 'x64']) assert.equal(JSON.parse(asar.extractFile(archive(arch), 'package.json')).version, '0.25.0-beta.3.mc.1');
+          for (const path of readdirSync(join(resources('x64'), 'agent-runtime'), { recursive: true, withFileTypes: true })) {
+            if (path.isFile()) assert.match(path.name, /\.(?:js|json|wasm)$/);
+          }
+          console.log('Main/preload/renderer match; final runtime contains JavaScript, JSON and WASM only.');
+          JS
+          app="$RUNNER_TEMP/pi-arm-runtime/arm/PI-Desktop.app"
+          mv "$app/Contents/Resources/agent-runtime" "$RUNNER_TEMP/pi-arm-runtime/previous-runtime"
+          ditto "$RUNNER_TEMP/pi-arm-runtime/x64/PI-Desktop.app/Contents/Resources/agent-runtime" "$app/Contents/Resources/agent-runtime"
+          file "$app/Contents/MacOS/PI-Desktop" "$app/Contents/Resources/bin/pi-desktop-host-core"
+          test "$(lipo -archs "$app/Contents/MacOS/PI-Desktop")" = arm64
+          test "$(lipo -archs "$app/Contents/Resources/bin/pi-desktop-host-core")" = arm64
+          codesign --force --sign - --options runtime --entitlements apps/desktop/build/entitlements.mac.plist "$app"
+      - name: Package final ARM app
+        working-directory: apps/desktop
+        run: pnpm exec electron-builder --mac --arm64 --prepackaged "$RUNNER_TEMP/pi-arm-runtime/arm/PI-Desktop.app" --publish never
+      - name: Record validation scope
+        run: |
+          echo 'ARM Electron and Host: native boot passed in run 48542096548.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Final runtime: reused from the verified Intel package from run 48548555197; renderer/main/preload match.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Packaging only on Intel. Final ARM native boot remains a separate pending check. No Release published.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PI-Desktop-mac-arm64-final-runtime-${{ github.sha }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+          path: |
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/*mac*.yml

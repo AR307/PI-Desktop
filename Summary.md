@@ -2044,3 +2044,10 @@ results are recorded in docs/releases/0.21.0-beta.5-validation.md.
   artifacts when the other architecture lacks runner capacity.
 - Give the extension OAuth fixture an explicit restorable model binding and
   select its actual main renderer instead of a warmed plugin surface.
+
+## 2026-12-11 - ARM release packaging
+
+- Reuse the native ARM app that passed packaged boot, replacing its external
+  runtime with the final validated JavaScript/WASM bundle on an Intel Mac.
+  This release-only branch records artifact sources and leaves native ARM
+  boot qualification separate; product code and user data remain unchanged.
