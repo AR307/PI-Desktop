@@ -68,9 +68,9 @@ jobs:
           const root = join(process.env.RUNNER_TEMP, 'pi-arm-runtime');
           const resources = arch => join(root, arch, 'PI-Desktop.app/Contents/Resources');
           const archive = arch => join(resources(arch), 'app.asar');
-          const files = arch => asar.listPackage(archive(arch)).filter(p => p.startsWith('/out/') && !asar.statFile(archive(arch), p).files).sort();
+          const files = arch => asar.listPackage(archive(arch)).map(p => p.slice(1)).filter(p => p.startsWith('out/') && !asar.statFile(archive(arch), p).files).sort();
           assert.deepEqual(files('arm'), files('x64'));
-          for (const path of files('arm')) assert.deepEqual(asar.extractFile(archive('arm'), path), asar.extractFile(archive('x64'), path), path);
+          for (const path of files('arm')) assert.ok(asar.extractFile(archive('arm'), path).equals(asar.extractFile(archive('x64'), path)), path);
           for (const arch of ['arm', 'x64']) assert.equal(JSON.parse(asar.extractFile(archive(arch), 'package.json')).version, '0.25.0-beta.3.mc.1');
           for (const path of readdirSync(join(resources('x64'), 'agent-runtime'), { recursive: true, withFileTypes: true })) {
             if (path.isFile()) assert.match(path.name, /\.(?:js|json|wasm)$/);

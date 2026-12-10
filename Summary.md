@@ -2051,3 +2051,4 @@ results are recorded in docs/releases/0.21.0-beta.5-validation.md.
   runtime with the final validated JavaScript/WASM bundle on an Intel Mac.
   This release-only branch records artifact sources and leaves native ARM
   boot qualification separate; product code and user data remain unchanged.
+- Use archive-relative paths when reading the app bundles during packaging.
