@@ -15,6 +15,11 @@ on:
       - 'pnpm-workspace.yaml'
       - 'package.json'
   workflow_dispatch:
+    inputs:
+      architecture:
+        type: choice
+        default: all
+        options: [all, arm64, x64]
 
 # Build-only lane for the fork: no tag, release upload or signing credentials.
 permissions:
@@ -30,14 +35,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-15
-            arch: arm64
-            native_arch: arm64
-          - os: macos-15-intel
-            arch: x64
-            native_arch: x86_64
-    runs-on: ${{ matrix.os }}
+        arch: ${{ fromJSON(inputs.architecture == 'arm64' && '["arm64"]' || inputs.architecture == 'x64' && '["x64"]' || '["arm64","x64"]') }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'macos-26' || 'macos-15-intel' }}
     timeout-minutes: 60
     defaults:
       run:
@@ -54,7 +53,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.90.0
       - uses: Swatinem/rust-cache@v2
       - name: Verify native build architecture
-        run: test "$(uname -m)" = '${{ matrix.native_arch }}'
+        run: test "$(uname -m)" = '${{ matrix.arch == 'arm64' && 'arm64' || 'x86_64' }}'
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
       - name: Build workspace and typecheck Desktop
