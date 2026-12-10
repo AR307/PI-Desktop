@@ -2025,3 +2025,8 @@ results are recorded in docs/releases/0.21.0-beta.5-validation.md.
 - Adapt user-path fixtures to the upstream font assets, plugin view warmup and
   update cards. Preserve independent delegates in status assertions and close
   Vite watchers owned by short-lived settings tests.
+- Align acceptance with the fork's ten recent sessions, reply-font token and
+  draft model selection. Assert rejected project-folder access by its observable
+  host action, and keep frame-dependent Electron fixtures visible on Windows.
+- Count only Desktop sessions when checking screenshot ownership so native Pi
+  discovery does not change the isolated profile's session baseline.

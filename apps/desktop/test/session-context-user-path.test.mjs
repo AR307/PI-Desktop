@@ -45,7 +45,7 @@ test('session context: native and contributed navigation, layout, focus and sess
       let phase = 'Electron readiness';
       const deadline = setTimeout(() => { console.error('Timed out: ' + phase); app.exit(1); }, 60_000);
       app.whenReady().then(async () => {
-        const window = new BrowserWindow({ show: false, width: 1480, height: 720, useContentSize: true,
+        const window = new BrowserWindow({ show: true, width: 1480, height: 720, useContentSize: true,
           webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } });
         const contents = window.webContents;
         contents.on('console-message', event => console.log('[renderer:' + event.level + '] ' + event.message));
