@@ -352,6 +352,7 @@ export const IPC = {
     providersModelCatalogStatus: "pi-desktop/providers/modelCatalogStatus",
     mirrorCodingGetState: "pi-desktop/mirrorcoding/getState",
     mirrorCodingBenefits: "pi-desktop/mirrorcoding/benefits",
+    mirrorCodingGroupDetection: "pi-desktop/mirrorcoding/groupDetection",
     mirrorCodingCheckIn: "pi-desktop/mirrorcoding/checkIn",
     mirrorCodingLogin: "pi-desktop/mirrorcoding/login",
     mirrorCodingCancelLogin: "pi-desktop/mirrorcoding/cancelLogin",

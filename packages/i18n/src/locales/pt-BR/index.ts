@@ -2129,6 +2129,11 @@ export const ptBR = {
     fontSizePercent: "{{value}}%",
   },
   mirrorCoding: {
+    detection: en.mirrorCoding.detection,
+    detectionTtft: en.mirrorCoding.detectionTtft,
+    detectionSpeed: en.mirrorCoding.detectionSpeed,
+    detectionCache: en.mirrorCoding.detectionCache,
+    detectionEmpty: en.mirrorCoding.detectionEmpty,
     account: "Account",
     title: "MirrorCoding",
     description: "Sign in once to use your account's models and groups.",

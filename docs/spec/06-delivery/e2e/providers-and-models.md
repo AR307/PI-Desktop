@@ -827,7 +827,9 @@ with only Host API controlled. Running-turn configuration remains queued.
   Send/Abort. The host has no built-in prompt-enhancement action. Off omits the
   level text. The single anchored menu replaces its root
   with an in-place back row and submenu, never opens tabs or a second popover,
-  and always reopens at the root. Model search filters sticky provider groups;
+  and reopens at the root for ordinary providers. MirrorCoding reopens at the
+  selected model's group page (see E2E-MC-model-picker-groups). Model search
+  filters sticky provider groups;
   reasoning levels come from `omit` then the selected model binding's enabled
   levels in canonical order. The root carries a drag slider with one labeled
   stop per level directly beneath the Reasoning level entry when more than
@@ -851,6 +853,33 @@ with only Host API controlled. Running-turn configuration remains queued.
 - **Acceptance**: B (model config), Quality
 - **Milestone**: M5
 - **Status**: Unit-covered (`thinking-ui.test.mjs`, `composer-model-thinking-menu.test.mjs`, `thinking-commit-queue.test.mjs`, agent-runtime capability tests); full UI scenario Draft
+
+## E2E-MC-model-picker-groups: Choose a group and read recent observations
+
+- **Preconditions:** Isolated Electron profile, production picker/store/IPC,
+  a local group-detection HTTP fixture, two models shared across three groups,
+  and a regular provider.
+- **Steps:** Open the current model; enable Fast and Ultra; reselect the group;
+  switch group; adjust reasoning; close and reopen; return to all models;
+  browse another model; choose its group and reasoning. Refresh with a failed
+  server response and then with changed observations. Render Chinese light,
+  Chinese dark at 480px, and English dark at 900px.
+- **Expected:** Opening focuses the selected group; Back shows one MirrorCoding
+  source and each model once. Browsing leaves the old selection unchanged.
+  Same-group selection preserves overrides; switching resets Ultra/Fast.
+  Cache rate, output speed and first-token time sit above 60 slim 12px bars.
+  Zero observations are red, missing observations gray, and partial availability
+  orange. No success-rate text is shown. Failed refresh clears previous data;
+  recovery displays new data. Theme text remains readable and controls stay
+  within the menu and viewport.
+- **Automation:** `node scripts/e2e-model-picker-groups.mjs` and
+  `node --test apps/desktop/test/mirrorcoding-group-detection.test.mjs`.
+- **Specs:** `03-runtime/13-model-catalog-and-selection.md`,
+  `03-runtime/21-mirrorcoding-account.md`.
+- **Acceptance:** B (selection), Quality (layout), offline HTTP/IPC integration.
+- **Milestone:** Maintenance.
+- **Status:** Automated in an isolated Windows Electron fixture. Production
+  deployment and live-account acceptance are separate.
 
 ## E2E-051: Thinking level persists with the session
 

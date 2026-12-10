@@ -1,3 +1,22 @@
+## 2026-12-10 - Model group selection and compact observations
+
+- Reopen MirrorCoding at the selected model's groups; keep reasoning, Ultra,
+  Fast and Claude cache controls with that selection. Back opens the deduplicated
+  model list. Reselecting the current draft preserves its manual reasoning.
+- Add Main-owned read-only group detection IPC over the existing account
+  transport. Group cards show cache, speed and first-token metrics above 60
+  thin 12px availability bars, without a success-rate label.
+- Refresh while the picker is visible; discard failed and previous-account
+  observations. Preserve catalog, session, billing and credential ownership.
+- Validation: 49 targeted desktop checks and isolated Electron user-path/
+  visual checks pass, including Fast/Ultra, group changes, same-group overrides,
+  failed/recovered reads, Chinese/English and light/dark at 900/480px.
+  Shared/i18n compilation, desktop typecheck, 31 i18n checks, scoped lint,
+  style tokens and documentation checks pass. The fixture reuses installed
+  dependencies and its isolated profile.
+- The companion server branch adds the authenticated read-only endpoint.
+  This is local source delivery; deployment and live-account validation remain.
+
 ## 2026-11-21 - Message context menu and composer screenshots
 
 - Keep selected text and the regular context menu while dismissing floating

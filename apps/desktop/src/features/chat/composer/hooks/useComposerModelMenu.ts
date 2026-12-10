@@ -13,7 +13,7 @@ import {
   initialThinkingLevelForUnmatchedModel,
   isImageOnlyChatModel,
 } from "@pi-desktop/shared";
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import {
   composerModelBinding,
   composerModelMatchesQuery,
@@ -96,7 +96,7 @@ export function useComposerModelMenu({
   const providerModels = useAppStore((s) => s.providerModels);
   const loadProviderModels = useAppStore((s) => s.loadProviderModels);
   const showToast = useAppStore((s) => s.showToast);
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
   const [view, setView] = useState<ComposerMenuView>("root");
   // null follows the default section; a rail click pins one until close.
   const [section, setSection] = useState<string | null>(null);
@@ -105,6 +105,19 @@ export function useComposerModelMenu({
   const [query, setQuery] = useState("");
   const [modelHighlight, setModelHighlight] = useState(-1);
   const [pendingMirrorModel, setPendingMirrorModel] = useState<string>();
+  const setOpen = (next: SetStateAction<boolean>) => {
+    const value = typeof next === "function" ? next(open) : next;
+    if (value && !open) {
+      const selected = task === "image"
+        ? providers.find((candidate) => candidate.id === imageSelection?.providerId)
+        : provider;
+      const selectedId = task === "image" ? imageSelection?.modelId : modelId;
+      const groupModel = selected?.mirrorCoding ? selectedId : undefined;
+      setPendingMirrorModel(groupModel);
+      setView(groupModel ? "group" : "root");
+    }
+    setOpenState(value);
+  };
   const groupListRef = useRef<HTMLDivElement>(null);
   const rootMenuRef = useRef<HTMLDivElement>(null);
   const modelSearchRef = useRef<HTMLInputElement>(null);
@@ -252,7 +265,7 @@ export function useComposerModelMenu({
     ...(recentEntries.length > 0
       ? [{ id: RECENT_MODEL_SECTION, kind: "recent" as const, count: recentEntries.length }]
       : []),
-    ...modelGroups.map((group) => ({
+    ...displayGroups.map((group) => ({
       id: providerModelSection(group.provider.id),
       kind: "provider" as const,
       provider: group.provider,
@@ -261,18 +274,16 @@ export function useComposerModelMenu({
         ? (filteredModelGroups.find((candidate) => candidate.provider.id === group.provider.id)?.models.length ?? 0)
         : group.models.length,
     })),
-  ], [filteredModelGroups, modelGroups, recentEntries.length, searching]);
+  ], [displayGroups, filteredModelGroups, recentEntries.length, searching]);
   // One pane height for every source: the tallest source (or the rail itself)
   // decides it, so switching sources or typing never resizes the menu.
   const paneRows = Math.max(
     sections.length,
     recentEntries.length,
-    ...modelGroups.map((group) => group.models.length),
+    ...displayGroups.map((group) => group.models.length),
   );
-  const selectedProviderSection =
-    provider && modelGroups.some((group) => group.provider.id === provider.id)
-      ? providerModelSection(provider.id)
-      : null;
+  const selectedGroup = displayGroups.find((group) => group.provider.id === provider?.id || (provider?.mirrorCoding && group.provider.mirrorCoding));
+  const selectedProviderSection = selectedGroup ? providerModelSection(selectedGroup.provider.id) : null;
   const defaultSection =
     recentEntries.length > 0 ? RECENT_MODEL_SECTION : (selectedProviderSection ?? sections[0]?.id ?? null);
   const activeSection =
@@ -284,8 +295,8 @@ export function useComposerModelMenu({
   const visibleGroups = useMemo(
     () => searching
       ? filteredModelGroups
-      : modelGroups.filter((group) => providerModelSection(group.provider.id) === activeSection),
-    [activeSection, filteredModelGroups, modelGroups, searching],
+      : displayGroups.filter((group) => providerModelSection(group.provider.id) === activeSection),
+    [activeSection, filteredModelGroups, displayGroups, searching],
   );
   const flatModels = useMemo(
     () =>
@@ -341,7 +352,7 @@ export function useComposerModelMenu({
 
   useEffect(() => {
     if (!controlsBlocked) return;
-    setOpen(false);
+    setOpenState(false);
     thinkingQueueRef.current?.invalidate();
   }, [controlsBlocked]);
 
@@ -349,7 +360,10 @@ export function useComposerModelMenu({
     if (!open) return;
     requestAnimationFrame(() => {
       if (view !== "group") modelSearchRef.current?.focus();
-      if (view === "group") groupListRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+      if (view === "group") {
+        const list = groupListRef.current;
+        (list?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? list?.querySelector<HTMLButtonElement>("button"))?.focus();
+      }
       if (view === "model" && modelHighlight >= 0) {
         modelListRef.current
           ?.querySelector(`[data-model-index="${modelHighlight}"]`)
@@ -395,7 +409,7 @@ export function useComposerModelMenu({
       if (task === "image") {
         await onSelectImage?.({ providerId: candidate.id, modelId: nextModelId });
         setQuery("");
-        setView("root");
+        setView(candidate.mirrorCoding ? "group" : "root");
         setModelHighlight(-1);
         return;
       }
@@ -411,7 +425,6 @@ export function useComposerModelMenu({
         sameComposerModelId(entry.modelId, nextModelId),
       );
       const selectedSameModel =
-        activeSessionId &&
         candidate.id === provider?.id &&
         sameComposerModelId(modelId ?? "", nextModelId);
       const nextThinkingLevel = selectedSameModel
@@ -437,7 +450,7 @@ export function useComposerModelMenu({
       });
       if (fast && (selectionChanged || !nextFastAvailable)) showToast(t(selectionChanged ? "mirrorCoding.fastReset" : "mirrorCoding.fastDisabled"));
       setQuery("");
-      setView("root");
+      setView(candidate.mirrorCoding ? "group" : "root");
       setModelHighlight(-1);
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), {
@@ -485,7 +498,7 @@ export function useComposerModelMenu({
     }
     if (event.key === "ArrowLeft" && view !== "root") {
       event.preventDefault();
-      showView(view === "group" ? "model" : "root");
+      showView("root");
       return;
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
@@ -498,17 +511,23 @@ export function useComposerModelMenu({
       }
       return;
     }
-    if (!(event.target instanceof HTMLInputElement)) return;
-    event.preventDefault();
-    if (view !== "group") {
-      if (!flatModels.length) return;
-      const delta = event.key === "ArrowDown" ? 1 : -1;
-      setModelHighlight((current) => {
-        const base = current < 0 ? (delta > 0 ? -1 : flatModels.length) : current;
-        return (base + delta + flatModels.length) % flatModels.length;
-      });
+    if (view === "group") {
+      const buttons = Array.from(groupListRef.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? []);
+      if (!buttons.length) return;
+      event.preventDefault();
+      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const next = (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+      buttons[next]?.focus();
       return;
     }
+    if (!(event.target instanceof HTMLInputElement)) return;
+    event.preventDefault();
+    if (!flatModels.length) return;
+    const delta = event.key === "ArrowDown" ? 1 : -1;
+    setModelHighlight((current) => {
+      const base = current < 0 ? (delta > 0 ? -1 : flatModels.length) : current;
+      return (base + delta + flatModels.length) % flatModels.length;
+    });
   };
 
   const toggleFast = async () => {

@@ -17,7 +17,7 @@ test("Composer uses a searchable source rail and preserves MirrorCoding group se
   assert.match(composerSource, /composer-menu-back/);
   assert.match(composerSource, /mirrorGroups/);
   assert.match(pickerSource, /<ComposerModelList/);
-  assert.match(pickerSource, /composer-model-menu composer-model-thinking-menu \$\{showSectionRail \? "has-rail" : ""\}/);
+  assert.match(pickerSource, /composer-model-menu composer-model-thinking-menu \$\{view === "group" \? "has-groups" : showSectionRail \? "has-rail" : ""\}/);
   // Every source is one click away: the rail lists recent + each provider,
   // its items are radios, and search spans every source at once.
   assert.match(listSource, /className="composer-model-rail" role="group" aria-label=\{t\("chat\.modelSources"\)\}/);
@@ -60,9 +60,9 @@ test("Escape clears a search before it closes the menu", () => {
   assert.match(listSource, /aria-label=\{t\("settings\.clearSearch"\)\}/);
 });
 
-test("model selection returns to the root without closing", () => {
+test("MirrorCoding selection stays on groups while regular selection stays on models", () => {
   assert.match(composerSource, /await configureActiveSession\(\{[\s\S]*?thinkingLevel: nextThinkingLevel/);
-  assert.match(composerSource, /setQuery\(""\);[\s\S]*?setView\("root"\)/);
+  assert.match(composerSource, /setQuery\(""\);[\s\S]*?setView\(candidate\.mirrorCoding \? "group" : "root"\)/);
   assert.match(modelMenuSource, /sessionThinkingMenuLevels\(availableThinkingLevels\)/);
   assert.match(modelMenuSource, /ultraAvailable \? \["ultra" as const\]/);
 });
@@ -71,16 +71,16 @@ test("model selection does not itself record usage", () => {
   assert.match(modelMenuSource, /setSection\(null\)/);
 });
 test("switching models adopts the target default without resetting same-model overrides", () => {
-  assert.match(modelMenuSource, /const selectedSameModel =\s*activeSessionId &&\s*candidate\.id === provider\?\.id &&\s*sameComposerModelId\(modelId \?\? "", nextModelId\);/);
+  assert.match(modelMenuSource, /const selectedSameModel =\s*candidate\.id === provider\?\.id &&\s*sameComposerModelId\(modelId \?\? "", nextModelId\);/);
   assert.match(
     modelMenuSource,
     /const nextThinkingLevel = selectedSameModel\s*\?\s*thinkingLevelForProvider\(nextModelProvider, thinkingLevel\)[\s\S]*?initialThinkingLevelForBinding\(\s*nextBinding,\s*nextModelProvider\?\.supportedThinkingLevels,\s*\)[\s\S]*?initialThinkingLevelForUnmatchedModel\(\s*nextBinding,\s*nextModelProvider\?\.supportedThinkingLevels,\s*\)/,
   );
 });
-test("the menu root carries the reasoning slider itself", () => {
+test("selected-model settings carry the reasoning slider itself", () => {
   // The root view renders the slider and nothing else for the level: there is
   // no reasoning entry left to open a list of levels.
-  assert.match(composerSource, /\{!imageMode && thinkingMenuLevels\.length > 1 \? \(/);
+  assert.match(composerSource, /\{thinkingMenuLevels\.length > 1 \? \(/);
   assert.match(composerSource, /className="composer-thinking-slider"/);
   assert.doesNotMatch(composerSource, /showView\("thinking"\)/);
   assert.doesNotMatch(composerSource, /composer-thinking-list/);

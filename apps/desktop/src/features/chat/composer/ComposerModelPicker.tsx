@@ -6,7 +6,6 @@ import {
   IconBot,
   IconChevronDown,
   IconChevronLeft,
-  IconChevronRight,
   IconImage,
   IconZap,
 } from "../../../components/icons";
@@ -14,6 +13,8 @@ import { SettingsToggle, TooltipButton } from "../../../components/ui";
 import type { useComposerModelMenu } from "./hooks/useComposerModelMenu";
 import { ThinkingLevelSlider } from "./ThinkingLevelSlider";
 import { ComposerClaudeCache } from "./ComposerClaudeCache";
+import { GroupDetectionStatus } from "./GroupDetectionStatus";
+import { useGroupDetection } from "./hooks/useGroupDetection";
 
 type ModelMenuController = ReturnType<typeof useComposerModelMenu>;
 
@@ -81,6 +82,10 @@ export function ComposerModelPicker({
     onMenuKeyDown,
   } = controller;
   const imageMode = task === "image";
+  const groupDetection = useGroupDetection(open && view === "group");
+  const showModelSettings = !imageMode && (view === "group"
+    ? pendingMirrorModel === selectedModelId && mirrorGroups.some(({ provider }) => provider.id === selectedProviderId)
+    : !mirrorCodingSelected);
   const fastHint = !imageMode && controller.fast ? ` · ${t("mirrorCoding.fastRequested")}` : "";
   const fastSuffix = fastMode ? ` · ${t("chat.fastModeBadge")}` : "";
 
@@ -89,12 +94,12 @@ export function ComposerModelPicker({
       className="composer-model-thinking"
       open={open}
       onClose={() => setOpen(false)}
-      menuClassName={`composer-model-menu composer-model-thinking-menu ${showSectionRail ? "has-rail" : ""}`}
+      menuClassName={`composer-model-menu composer-model-thinking-menu ${view === "group" ? "has-groups" : showSectionRail ? "has-rail" : ""}`}
       label={imageMode ? t("images.mode") : `${t("chat.model")} ${t("chat.reasoningLevel")}`}
       role="menu"
       align="end"
       side="top"
-      initialFocus="input"
+      initialFocus={view === "group" ? "selected" : "input"}
       onMenuKeyDown={onMenuKeyDown}
       trigger={(ref) => (
         <TooltipButton
@@ -134,18 +139,11 @@ export function ComposerModelPicker({
     >
       <div className="composer-menu-root" ref={rootMenuRef} onMouseMove={() => setModelHighlight(-1)} onMouseLeave={() => setModelHighlight(-1)}>
         {rootActions}
-          {!imageMode && <div className="composer-fast-setting">
-            <div className="composer-menu-entry"><span className="composer-menu-entry-label">{t("mirrorCoding.fast")}</span>
-              <SettingsToggle checked={controller.fast} label={t("mirrorCoding.fast")} disabled={!controller.fastAvailable && !controller.fast} busy={controller.fastBusy} onChange={() => void controller.toggleFast()} />
-            </div>
-            <small role="status">{t(controller.fastAvailable ? (controller.fast ? "mirrorCoding.fastRequested" : "mirrorCoding.fastHint") : "mirrorCoding.fastUnavailable")}</small>
-          </div>}
         {view === "group" ? <>
-          <button type="button" className="composer-menu-back" role="menuitem" onClick={() => showView("root")}><IconChevronLeft size={14} /><span>{pendingMirrorModel}</span></button>
-            <div className="composer-model-list" ref={groupListRef} aria-label={t("images.chooseModel")}>
+          <button type="button" className="composer-menu-back" role="menuitem" aria-label={t("mirrorCoding.chooseModel")} onClick={() => showView("root")}><IconChevronLeft size={14} /><span>{pendingMirrorModel}</span></button>
+            <div className="composer-model-list" ref={groupListRef} aria-label={t("mirrorCoding.chooseGroup")}>
               {mirrorGroups.map(({ provider }) => {
                 const group = provider.mirrorCoding!;
-                const binding = provider.models.find((entry) => entry.id === pendingMirrorModel);
                 const active = provider.id === selectedProviderId && pendingMirrorModel === selectedModelId;
                 const imageCapability = group.imageModels?.[pendingMirrorModel ?? ""];
                 return (
@@ -162,11 +160,8 @@ export function ComposerModelPicker({
                       {group.dynamicBilling || group.ratio == null ? t("mirrorCoding.dynamic") : String(group.ratio) + "×"}
                     </span>
                     {group.description ? <span className="mirrorcoding-group-detail">{group.description}</span> : null}
-                    <span className="mirrorcoding-group-detail">
-                      {imageMode
-                        ? t(imageCapability?.reference_path ? "images.referencesSupported" : "images.noReferences")
-                        : binding?.thinkingLevels.join(" / ") || "off"}
-                    </span>
+                    {imageMode ? <span className="mirrorcoding-group-detail">{t(imageCapability?.reference_path ? "images.referencesSupported" : "images.noReferences")}</span> : null}
+                    <GroupDetectionStatus t={t} groupId={group.groupId} state={groupDetection} />
                   </button>
                 );
               })}
@@ -188,7 +183,9 @@ export function ComposerModelPicker({
             onOpenModelSettings();
           } : undefined}
         />}
-        {!imageMode && thinkingMenuLevels.length > 1 ? (
+        {showModelSettings ? <div className="composer-model-options">
+          <span className="composer-model-options-title">{modelLabel}</span>
+          {thinkingMenuLevels.length > 1 ? (
           <div className="composer-model-reasoning">
             <span className="composer-model-reasoning-label" aria-hidden="true">
               {t("chat.reasoningShort")}
@@ -202,8 +199,15 @@ export function ComposerModelPicker({
             />
           </div>
         ) : null}
-        {!imageMode && controller.ultra && <small role="status">{t(controller.ultraAvailable ? "ultra.hint" : "ultra.unavailable", { reasoning: controller.ultraReasoning })}</small>}
-        {!imageMode && <ComposerClaudeCache key={`${selectedProviderId}:${selectedModelId}`} providerId={selectedProviderId} modelId={selectedModelId} disabled={controlsBlocked} />}
+          {controller.ultra && <small className="composer-model-setting-hint" role="status">{t(controller.ultraAvailable ? "ultra.hint" : "ultra.unavailable", { reasoning: controller.ultraReasoning })}</small>}
+          {mirrorCodingSelected && <div className="composer-fast-setting">
+            <div className="composer-menu-entry"><span className="composer-menu-entry-label">{t("mirrorCoding.fast")}</span>
+              <SettingsToggle checked={controller.fast} label={t("mirrorCoding.fast")} disabled={(!controller.fastAvailable && !controller.fast) || controlsBlocked} busy={controller.fastBusy} onChange={() => void controller.toggleFast()} />
+            </div>
+            <small role="status">{t(controller.fastAvailable ? (controller.fast ? "mirrorCoding.fastRequested" : "mirrorCoding.fastHint") : "mirrorCoding.fastUnavailable")}</small>
+          </div>}
+          <ComposerClaudeCache key={`${selectedProviderId}:${selectedModelId}`} providerId={selectedProviderId} modelId={selectedModelId} disabled={controlsBlocked} />
+        </div> : null}
       </div>
     </AnchoredMenu>
   );

@@ -174,6 +174,7 @@ import type {
   TrustedExtensionUiPromptResponse,
   MirrorCodingAccountState,
   MirrorCodingBenefitsState,
+  MirrorCodingGroupDetectionState,
   SessionTodoSnapshot,
   StorageInfo,
 } from "@pi-desktop/shared";
@@ -958,6 +959,7 @@ export const api = {
   mirrorCodingState: () =>
     invoke<MirrorCodingAccountState>(IPC.invoke.mirrorCodingGetState),
   mirrorCodingBenefits: () => invoke<MirrorCodingBenefitsState>(IPC.invoke.mirrorCodingBenefits),
+  mirrorCodingGroupDetection: () => invoke<MirrorCodingGroupDetectionState>(IPC.invoke.mirrorCodingGroupDetection),
   mirrorCodingCheckIn: () => invoke<MirrorCodingBenefitsState>(IPC.invoke.mirrorCodingCheckIn),
   mirrorCodingLogin: (confirmed = false) =>
     invoke<{ confirmationRequired?: boolean; state?: MirrorCodingAccountState }>(

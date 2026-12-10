@@ -959,6 +959,102 @@
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px 12px;
   align-items: start;
+  padding: 10px 8px;
+}
+
+.composer-model-thinking-menu.has-groups {
+  width: 400px;
+  max-width: calc(100vw - 24px);
+}
+
+.composer-model-options {
+  border-top: 1px solid var(--ds-border-subtle);
+  margin-top: 6px;
+  padding-top: 8px;
+}
+
+.composer-model-options-title {
+  display: block;
+  padding: 0 8px 4px;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs-plus);
+  overflow-wrap: anywhere;
+}
+
+.composer-model-options .composer-model-reasoning {
+  border: 0;
+  margin: 0;
+  padding: 4px 8px 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.composer-model-setting-hint {
+  display: block;
+  padding: 0 8px 8px;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs-plus);
+}
+
+.composer-fast-setting .composer-menu-entry {
+  justify-content: space-between;
+}
+
+.mirrorcoding-group-detection {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs-plus);
+  line-height: var(--leading-relaxed);
+  font-variant-numeric: tabular-nums;
+}
+
+.mirrorcoding-group-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.mirrorcoding-group-metrics > span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 8px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.mirrorcoding-group-metrics b {
+  font-weight: var(--font-weight-medium);
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
+}
+
+.mirrorcoding-group-availability {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+}
+
+.mirrorcoding-group-availability-point {
+  flex: 1;
+  min-width: 0;
+  border-radius: var(--radius-3xs);
+  background: var(--ds-border-default);
+}
+
+.mirrorcoding-group-availability-point[data-quality="available"] {
+  background: var(--ds-success);
+}
+
+.mirrorcoding-group-availability-point[data-quality="partial"] {
+  background: var(--ds-warning);
+}
+
+.mirrorcoding-group-availability-point[data-quality="unavailable"] {
+  background: var(--ds-error);
 }
 
 .mirrorcoding-group-name {
