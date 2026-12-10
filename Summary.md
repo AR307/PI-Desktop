@@ -2035,3 +2035,5 @@ results are recorded in docs/releases/0.21.0-beta.5-validation.md.
   parent Stop settles only its own turn, while TaskStop/disposal cancel workers.
   Reuse the Electron shell fixture for Node-driven mode and Goal acceptance.
 - Apply the same shell boundary to background-completion process acceptance.
+- Align the real-loop parent-stop tests with independent workers in both parent
+  phases, including follow-up admission and explicit disposal cancellation.
