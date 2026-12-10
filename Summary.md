@@ -2034,3 +2034,4 @@ results are recorded in docs/releases/0.21.0-beta.5-validation.md.
 - Preserve independent workers in the upstream parent-stop settlement path;
   parent Stop settles only its own turn, while TaskStop/disposal cancel workers.
   Reuse the Electron shell fixture for Node-driven mode and Goal acceptance.
+- Apply the same shell boundary to background-completion process acceptance.
