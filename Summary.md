@@ -2054,3 +2054,4 @@ results are recorded in docs/releases/0.21.0-beta.5-validation.md.
 - Use archive-relative paths when reading the app bundles during packaging.
 - Preserve the original unsigned app and native binaries when replacing its
   external runtime; the source app has no bundle signature to regenerate.
+- Use the current standard Intel macOS image for the packaging-only lane.
