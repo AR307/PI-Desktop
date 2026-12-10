@@ -83,7 +83,6 @@ jobs:
           file "$app/Contents/MacOS/PI-Desktop" "$app/Contents/Resources/bin/pi-desktop-host-core"
           test "$(lipo -archs "$app/Contents/MacOS/PI-Desktop")" = arm64
           test "$(lipo -archs "$app/Contents/Resources/bin/pi-desktop-host-core")" = arm64
-          codesign --force --sign - --options runtime --entitlements apps/desktop/build/entitlements.mac.plist "$app"
       - name: Package final ARM app
         working-directory: apps/desktop
         run: pnpm exec electron-builder --mac --arm64 --prepackaged "$RUNNER_TEMP/pi-arm-runtime/arm/PI-Desktop.app" --publish never
