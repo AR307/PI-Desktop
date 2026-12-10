@@ -222,8 +222,6 @@ jobs:
       - name: Run transcript rendering and disclosure E2E
         run: xvfb-run --auto-servernum sh -c 'node scripts/e2e-transcript-render.mjs && node scripts/e2e-transcript-disclosure-anchor.mjs'
 
-      - name: Run File Manager light and dark theme user path
-        run: xvfb-run --auto-servernum node --test apps/desktop/test/file-manager-theme-user-path.test.mjs
       - name: Run transcript turn-completion E2E
         run: xvfb-run --auto-servernum sh -c 'openbox >/dev/null 2>&1 & exec node scripts/e2e-transcript-turn-completion.mjs'
 

@@ -2037,3 +2037,5 @@ results are recorded in docs/releases/0.21.0-beta.5-validation.md.
 - Apply the same shell boundary to background-completion process acceptance.
 - Align the real-loop parent-stop tests with independent workers in both parent
   phases, including follow-up admission and explicit disposal cancellation.
+- Remove the stale duplicate File Manager theme CI step; the existing package
+  command runs its renamed `.e2e.mjs` user-path suite.
