@@ -2042,3 +2042,5 @@ results are recorded in docs/releases/0.21.0-beta.5-validation.md.
 - Build Apple Silicon packages on the current standard macOS 26 ARM runner.
   Manual packaging can select one architecture to reuse completed release
   artifacts when the other architecture lacks runner capacity.
+- Give the extension OAuth fixture an explicit restorable model binding and
+  select its actual main renderer instead of a warmed plugin surface.

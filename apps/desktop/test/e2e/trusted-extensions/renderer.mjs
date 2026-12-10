@@ -1,7 +1,7 @@
 /** Inspect the real renderer; assertions wait on observable dialog state. */
 export async function connectRenderer(port) {
   const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  const target = targets.find((entry) => entry.type === "page" && entry.webSocketDebuggerUrl);
+  const target = targets.find((entry) => entry.type === "page" && /\/renderer\/index\.html$/.test(entry.url) && entry.webSocketDebuggerUrl);
   if (!target) throw new Error("Missing Electron renderer target");
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
