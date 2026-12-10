@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { register } from "node:module";
 import { browser, createLanServer, desktop } from "./helpers/lan-webui-fixture.mjs";
 
+register(new URL("./helpers/native-session-electron-hook.mjs", import.meta.url));
 const { createAgentHostBridge } = await import("../electron/main/agent-host-bridge.ts");
 const { IPC } = await import("@pi-desktop/shared");
 

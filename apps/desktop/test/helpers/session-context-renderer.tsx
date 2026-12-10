@@ -14,7 +14,8 @@ import { SubagentTranscriptTab } from "../../src/components/workpanel/SubagentTr
 import { currentReviewFocusRequest } from "../../src/lib/review-focus-request";
 import { useAppStore } from "../../src/stores/app-store";
 
-const demo = "demo-session", empty = "empty-session";
+let demo = "demo-session";
+const empty = "empty-session";
 const when = "2026-10-12T10:12:00Z";
 const started = Date.parse(when);
 const talk: UiMessage[] = [
@@ -499,6 +500,7 @@ async function ownership() {
   check(!trigger() && !dialog(), "Leaving chat unmounts even the modal portal");
 }
 async function autoReveal() {
+  demo = "auto-reveal-session";
   select(demo);
   await until(() => trigger() && retainedSurface(), "Historical entry and snapshot are ready");
   const outside = first('.ct-actions button[aria-label="Search"]')!;

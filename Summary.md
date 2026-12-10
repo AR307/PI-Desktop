@@ -2022,3 +2022,6 @@ results are recorded in docs/releases/0.21.0-beta.5-validation.md.
   evidence in the release validation report.
 - Wait for the cancellation fixture's actual startup marker under parallel
   Windows tests; a cold PowerShell startup may exceed the old one-second window.
+- Adapt user-path fixtures to the upstream font assets, plugin view warmup and
+  update cards. Preserve independent delegates in status assertions and close
+  Vite watchers owned by short-lived settings tests.

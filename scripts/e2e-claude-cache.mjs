@@ -70,16 +70,14 @@ const close = async () => {
 };
 const launch = async () => {
   app = await _electron.launch({ executablePath: electronBinary, args: ["--user-data-dir=" + join(scratch, "profile"), "."], cwd: appDir, env, timeout: 60000 });
-  page = app.windows().find(window => window.url().includes("index.html") && !window.url().includes("plugin-launcher"))
-    ?? await app.waitForEvent("window", { predicate: window => window.url().includes("index.html") && !window.url().includes("plugin-launcher"), timeout: 45000 });
+  page = app.windows().find(window => window.url().includes("/renderer/index.html") && !window.url().includes("plugin-launcher"))
+    ?? await app.waitForEvent("window", { predicate: window => window.url().includes("/renderer/index.html") && !window.url().includes("plugin-launcher"), timeout: 45000 });
   page.setDefaultTimeout(15000);
   await page.locator('.composer-input[contenteditable="true"]').first().waitFor({ timeout: 45000 });
   await page.locator(".startup-splash").waitFor({ state: "hidden", timeout: 45000 });
   if (!guideDismissed) {
-    const guide = page.locator('[data-surface="startup-guide"]');
-    await guide.waitFor();
-    await guide.getByRole("button", { name: "Skip", exact: true }).first().click();
-    await guide.waitFor({ state: "hidden" });
+    await page.evaluate(() => window.__PI_DESKTOP__.skipStartupOverlays());
+    await page.locator('.update-cards-layer').waitFor({ state: "hidden" });
     guideDismissed = true;
   }
 };
@@ -108,7 +106,7 @@ const choose = async (label, keyboard = false) => {
   if (label === "5 minutes") {
     await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
     await app.evaluate(({ BrowserWindow }) => {
-      const main = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes("index.html") && !window.webContents.getURL().includes("plugin-launcher"));
+      const main = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes("/renderer/index.html") && !window.webContents.getURL().includes("plugin-launcher"));
       main.setContentSize(900, 760);
     });
     await select.scrollIntoViewIfNeeded();

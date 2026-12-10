@@ -41,9 +41,9 @@ test('a resumed chain is one row whose run time, tokens and speed add up across 
 test('unrecorded time and usage are not estimated; a creating call ticks from its own timestamp', () => {
   const stale = call('old', 'd-old', { startedAt: 1_000 });
   const [ended] = contextDelegates([stale], false);
-  assert.deepEqual([ended.status, ended.timed, ended.totalTokens], ['aborted', false, null],
-    'a settled turn aborts a delegate left running, without inventing its run time');
-  assert.equal(delegateElapsedMs(ended, 9_000), null);
+  assert.deepEqual([ended.status, ended.timed, ended.totalTokens], ['running', true, null],
+    'a settled parent leaves its independent delegate running');
+  assert.equal(delegateElapsedMs(ended, 9_000), 8_000);
   assert.equal(delegateSpeed(ended, null), null);
   const creating = { id: 'new', role: 'tool', toolName: 'Task', toolCallId: 'new', toolStatus: 'running', createdAt, content: '',
     toolArgs: { agent: 'explorer', task: 'Spawn', model: 'requested-model' } };

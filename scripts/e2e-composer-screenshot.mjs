@@ -62,7 +62,7 @@ try {
   }, 60000, "isolated Desktop debugger");
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   const context = browser.contexts()[0];
-  page = context.pages().find(page => page.url().includes("index.html") && !page.url().includes("surface=")) || await context.waitForEvent("page");
+  page = context.pages().find(page => page.url().includes("/renderer/index.html") && !page.url().includes("surface=")) || await context.waitForEvent("page");
   page.setDefaultTimeout(45000);
   const invoke = (key, ...args) => page.evaluate(async ({ key, args }) => {
     const result = await window.piDesktop.invoke(window.piDesktop.channels.invoke[key], ...args);
@@ -70,10 +70,8 @@ try {
     return result.data;
   }, { key, args });
   await page.locator('.composer-input[contenteditable="true"]').waitFor({ timeout: 60000 });
-  const guide = page.locator('[data-surface="startup-guide"]');
-  await guide.waitFor();
-  await guide.getByRole("button", { name: "Skip", exact: true }).first().click();
-  await guide.waitFor({ state: "hidden" });
+  await page.evaluate(() => window.__PI_DESKTOP__.skipStartupOverlays());
+  await page.locator('.update-cards-layer').waitFor({ state: "hidden" });
   const images = () => {
     const path = join(scratch, "data", "scratch");
     return existsSync(path) ? readdirSync(path, { recursive: true }).filter(name => name.endsWith(".png")).map(name => join(path, name)) : [];

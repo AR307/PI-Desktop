@@ -215,6 +215,7 @@ test("Desktop Settings shows a code, registers the paired device directly, and r
     platform: "browser",
     format: "esm",
     jsx: "automatic",
+    loader: { ".woff2": "file" },
     define: { "process.env.NODE_ENV": '"production"' },
     alias: Object.fromEntries([
       ["@pi-desktop/i18n", join(root, "packages/i18n/src")],
