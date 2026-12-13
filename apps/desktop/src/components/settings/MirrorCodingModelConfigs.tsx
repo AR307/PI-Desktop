@@ -114,7 +114,7 @@ export function MirrorCodingModelConfigs({ providers }: { providers: ProviderPub
     ) : null;
     return {
       selector,
-      nativeWebSearch: endpoint === "openai-response" || endpoint === "anthropic",
+      nativeWebSearch: endpoint === "openai-response" || endpoint === "anthropic" || endpoint === "gemini",
       fast: mirrorCodingFastAvailable(metadata, binding.id, groupId),
     };
   };

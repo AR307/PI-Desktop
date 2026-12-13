@@ -621,11 +621,15 @@ reconnect while desktop remains running restores actionable pending plans.
 Run `node scripts/e2e-model-picker-groups.mjs` with the isolated Electron
 profile. In Advanced, switch a model between Responses, Messages and Chat
 Completions and compare search and Fast against the selected route. Check
-Gemini, image-only and expired selections alongside it. Save and reopen
+Claude's visible checkmark and Gemini's search checkbox. Image-only and
+expired selections stay disabled. Save and reopen
 through the provider API fixture. Verify the displayed default group and
 both preferences survive, while the session stays on its original tier.
 Run `apps/desktop/test/fast-mode-command.test.mjs` for draft and active
 session commands, including turning Fast off after grant removal.
+Exercise the Google SDK with `gemini-hosted-search.test.ts`: preserve local
+functions, show grounded URLs, carry signed tool parts on the next turn
+and omit search when switched off.
 
 ### Gemini relay binding regression
 

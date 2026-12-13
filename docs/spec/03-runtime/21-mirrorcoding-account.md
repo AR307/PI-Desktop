@@ -130,8 +130,9 @@ session, account or billing state.
 
 Each row follows its own selected group immediately. An unassigned model
 saves the first group shown; an unavailable saved group requires reselection.
-Native web search is selectable on `openai-response` and `anthropic` chat
-routes. Switching to an unsupported route shows the option off without
+Native web search is selectable on `openai-response`, `anthropic` and `gemini`
+chat routes. Gemini sends Google Search alongside existing function tools;
+grounded sources use the hosted-search row. Switching to an unsupported route shows the option off without
 discarding the model preference. The actual request wire gates tool inclusion.
 
 ## Fast requests

@@ -13,13 +13,16 @@ import {
 describe("resolveNativeWebSearch", () => {
   it("turns on only for wires that define a hosted search tool", () => {
     expect(resolveNativeWebSearch({ wireApi: "anthropic-messages", modelWebSearch: true })).toBe("on");
+    expect(resolveNativeWebSearch({ wireApi: "google-generative-ai", modelWebSearch: true })).toBe("on");
+    expect(nativeWebSearchSupportedOn("google_generative_ai")).toBe(true);
+    expect(nativeWebSearchSupportedOn("google-vertex")).toBe(false);
     expect(resolveNativeWebSearch({ wireApi: "openai-responses", modelWebSearch: true })).toBe("on");
     expect(resolveNativeWebSearch({ wireApi: "azure-openai-responses", modelWebSearch: true })).toBe("on");
     expect(resolveNativeWebSearch({ wireApi: "openai-codex-responses", modelWebSearch: true })).toBe("on");
   });
 
   it("stays off for wires without a hosted search tool", () => {
-    for (const wire of ["openai-completions", "google-generative-ai", "pi-messages", ""]) {
+    for (const wire of ["openai-completions", "google-vertex", "pi-messages", ""]) {
       expect(resolveNativeWebSearch({ wireApi: wire, modelWebSearch: true })).toBe("off");
     }
   });
@@ -43,6 +46,7 @@ describe("nativeWebSearchToolFor", () => {
   it("maps each supported wire to its vendor tool shape", () => {
     expect(nativeWebSearchToolFor("anthropic-messages")).toEqual({ type: "web_search_20250305", name: "web_search" });
     expect(nativeWebSearchToolFor("openai-responses")).toEqual({ type: "web_search" });
+    expect(nativeWebSearchToolFor("google-generative-ai")).toEqual({ googleSearch: {} });
     expect(nativeWebSearchToolFor("azure-openai-responses")).toEqual({ type: "web_search" });
     expect(nativeWebSearchToolFor("openai-codex-responses")).toEqual({ type: "web_search" });
   });

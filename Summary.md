@@ -1,3 +1,10 @@
+## 2026-12-13 - Gemini native search and checkbox visibility
+
+- Enable Gemini Developer API search per model, preserving function tools,
+  grounded links and same-model follow-ups. Update the pi-ai patch and lock.
+- Use the existing theme background for the checkbox mark. Verify Claude
+  and Gemini selection in the Electron model settings panel.
+
 ## 2026-12-13 - MirrorCoding model search and Fast
 
 - Resolve native web search and Fast from each model's selected group in

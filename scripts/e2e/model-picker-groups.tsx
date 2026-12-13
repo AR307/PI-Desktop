@@ -203,13 +203,21 @@ globalThis.modelSettingsProbe = async () => {
   assert(!search().disabled && !fast().disabled, "Responses group must enable search and declared Fast");
   assert(!search().checked && !fast().checked, "both opt-ins default off");
   for (const key of ["settings.nativeWebSearch", "settings.fastModeAllowed"] as const) {
-    const other = inputs(key).slice(1);
-    assert(other.length === 3 && other.every(input => input.disabled), "Gemini, image and missing routes stay disabled");
+    const [_, gemini, image, stale] = inputs(key);
+    assert(image.disabled && stale.disabled, "image and missing routes stay disabled");
+    assert(gemini.disabled === (key === "settings.fastModeAllowed"), "Gemini supports search but not Fast");
   }
   search().click(); fast().click();
   await frame();
   await choose("beta");
   assert(search().checked && !search().disabled && fast().disabled && !fast().checked, "Anthropic search only");
+  search().closest("label")!.click();
+  await frame();
+  assert(!search().checked, "Claude search can be disabled");
+  search().closest("label")!.click();
+  await frame();
+  const mark = getComputedStyle(search(), "::after");
+  assert(search().checked && mark.borderBottomStyle === "solid", "Claude shows a tick after enabling search");
   await choose("chat");
   assert(search().disabled && !search().checked && !fast().disabled && fast().checked, "Chat Completions Fast only");
   await choose("standard");

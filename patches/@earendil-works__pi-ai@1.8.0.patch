@@ -318,6 +318,103 @@ index 295c45fd089ca274a8bc3ad63b87fdc8e5d3b60e..33a3c9048fe0253199a232c9da341a25
      // Last so model and request sampling parameters override named request fields.
      const samplingParams = resolveSamplingParams(model, reasoningEffort ?? "off", options?.samplingParams);
      if (samplingParams) {
+diff --git a/dist/api/google-generative-ai.js b/dist/api/google-generative-ai.js
+--- a/dist/api/google-generative-ai.js
++++ b/dist/api/google-generative-ai.js
+@@ -47,4 +47,7 @@
+             stream.push({ type: "start", partial: output });
+             let currentBlock = null;
++            let search;
++            const sources = [];
++            const queries = new Set();
+             let receivedChunkCount = 0;
+             let promptBlockError;
+@@ -61,4 +64,14 @@
+                 output.responseId ||= chunk.responseId;
+                 const candidate = chunk.candidates?.[0];
++                const grounding = candidate?.groundingMetadata;
++                if (model.webSearch && grounding) {
++                    for (const query of grounding.webSearchQueries ?? [])
++                        if (typeof query === "string" && query.trim()) queries.add(query.trim());
++                    for (const chunk of grounding.groundingChunks ?? []) {
++                        const web = chunk.web;
++                        if (typeof web?.uri === "string" && /^https?:\/\//i.test(web.uri))
++                            sources.push({ url: web.uri, ...(typeof web.title === "string" && { title: web.title }) });
++                    }
++                }
+                 if (candidate?.content?.parts) {
+                     for (const part of candidate.content.parts) {
+@@ -118,5 +131,7 @@
+                             }
+                         }
+-                        if (part.functionCall) {
++                        const serverTool = part.toolCall ?? part.toolResponse;
++                        const isSearch = model.webSearch && serverTool?.toolType === "GOOGLE_SEARCH_WEB";
++                        if (part.functionCall || isSearch) {
+                             if (currentBlock) {
+                                 if (currentBlock.type === "text") {
+@@ -138,4 +153,17 @@
+                                 currentBlock = null;
+                             }
++                            if (isSearch) {
++                                if (!search) {
++                                    search = { type: "hostedSearch", phase: "google_search",
++                                        blockId: serverTool.id || "google-search", status: "searching", wire: { parts: [] } };
++                                    blocks.push(search);
++                                    stream.push({ type: "hosted_search_update", contentIndex: blockIndex(), partial: output });
++                                }
++                                search.wire.parts.push({
++                                    ...(part.toolCall ? { toolCall: part.toolCall } : { toolResponse: part.toolResponse }),
++                                    ...(part.thoughtSignature && { thoughtSignature: part.thoughtSignature }),
++                                });
++                                continue;
++                            }
+                             // Generate unique ID if not provided or if it's a duplicate
+                             const providedId = part.functionCall.id;
+@@ -222,4 +250,15 @@
+                 throw new Error(errorMessage);
+             }
++            // Grounding metadata can arrive by itself, after the final text delta.
++            if (search || queries.size || sources.length) {
++                if (!search) {
++                    search = { type: "hostedSearch", phase: "google_search", blockId: "google-search", wire: { parts: [] } };
++                    blocks.push(search);
++                }
++                search.status = "completed";
++                search.wire.query = [...queries].join(" · ");
++                search.wire.sources = sources;
++                stream.push({ type: "hosted_search_update", contentIndex: blocks.indexOf(search), partial: output });
++            }
+             stream.push({ type: "done", reason: output.stopReason, message: output });
+             stream.end();
+@@ -311,4 +350,9 @@
+         automaticContinuation: false,
+     };
++    if (model.webSearch === true) {
++        config.tools = [...(config.tools ?? []), { googleSearch: {} }];
++        if (currentTools.length)
++            config.toolConfig = { ...config.toolConfig, includeServerSideToolInvocations: true };
++    }
+     if (options.thinking?.enabled && model.reasoning) {
+         const thinkingConfig = { includeThoughts: true };
+diff --git a/dist/api/google-shared.js b/dist/api/google-shared.js
+--- a/dist/api/google-shared.js
++++ b/dist/api/google-shared.js
+@@ -5,4 +5,5 @@
+ import { clampThinkingLevel } from "../models.js";
+ import { retryProviderRequest } from "../utils/provider-retry.js";
++import { hostedSearchReplayProjection } from "../utils/hosted-search.js";
+ import { sanitizeSurrogates } from "../utils/sanitize-unicode.js";
+ import { collapseSystemMessages, withoutInitialSystemMessage } from "../utils/transcript.js";
+@@ -269,4 +270,8 @@
+                     }
+                 }
++                else if (block.type === "hostedSearch" && block.phase === "google_search" && model.webSearch) {
++                    const replay = hostedSearchReplayProjection(block, { api: model.api, isSameModel: isSameProviderAndModel });
++                    if (replay) parts.push(...replay.parts);
++                }
+                 else if (block.type === "toolCall") {
+                     const thoughtSignature = resolveThoughtSignature(isSameProviderAndModel, block.thoughtSignature);
 diff --git a/dist/api/mistral-conversations.js b/dist/api/mistral-conversations.js
 index 2f592b4486362193572ecfc8f67d85f904284c83..13205c4946c53df700ad07c2160b21d8fd03d2aa 100644
 --- a/dist/api/mistral-conversations.js
@@ -1019,7 +1116,7 @@ index 3d11ef451d1a88367a662ebabea20e3947f4fd61..e3992712e62cdb122c90ce772fb9517c
  }
  export type StreamFunction<TApi extends Api = Api, TOptions extends StreamOptions = StreamOptions> = (model: Model<TApi>, context: TranscriptContext, options?: TOptions) => AssistantMessageEventStream;
  export type ImagesFunction<TOptions extends ImagesOptions = ImagesOptions> = (model: ImageModel<ImageApi>, context: ImagesContext, options?: TOptions) => Promise<AssistantImages>;
-@@ -300,6 +302,30 @@ export interface ToolCall {
+@@ -300,6 +302,36 @@ export interface ToolCall {
       */
      argumentsError?: string;
  }
@@ -1046,6 +1143,12 @@ index 3d11ef451d1a88367a662ebabea20e3947f4fd61..e3992712e62cdb122c90ce772fb9517c
 +    status?: string;
 +    /** Legacy records without wire replay the minimal completed search item. */
 +    wire?: JsonObject;
++} | {
++    type: "hostedSearch";
++    phase: "google_search";
++    blockId: string;
++    status: string;
++    wire: JsonObject;
 +};
  export interface Usage {
      input: number;
@@ -1083,7 +1186,7 @@ index 3d11ef451d1a88367a662ebabea20e3947f4fd61..e3992712e62cdb122c90ce772fb9517c
       */
      type?: "chat";
      reasoning: boolean;
-+    /** Opt in to hosted search on the existing Anthropic/Responses adapters. */
++    /** Opt in to hosted search on the Anthropic, Responses and Gemini adapters. */
 +    webSearch?: boolean;
      /**
       * Maps pi thinking levels to provider/model-specific values.
@@ -1304,7 +1407,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..b98cb8d128310273014e4490e9c26144f45b56af
 --- /dev/null
 +++ b/dist/utils/hosted-search.js
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,122 @@
 +import { LocalRequestError, prepareLocalRequest } from "./local-request-error.js";
 +const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 +const nonempty = (value) => typeof value === "string" && value.length > 0;
@@ -1334,6 +1437,14 @@ index 0000000000000000000000000000000000000000..b98cb8d128310273014e4490e9c26144
 +        const blockId = value.blockId ?? wire?.id ?? wire?.tool_use_id;
 +        requireValid(nonempty(blockId));
 +        switch (value.phase) {
++            case "google_search":
++                requireValid(record(wire) && Array.isArray(wire.parts));
++                for (const part of wire.parts) {
++                    requireValid(record(part) && (part.toolCall ?? part.toolResponse)?.toolType === "GOOGLE_SEARCH_WEB");
++                    requireValid(Object.keys(part).every(key => ["toolCall", "toolResponse", "thoughtSignature"].includes(key)));
++                }
++                validateJson(wire);
++                return { ...value, blockId };
 +            case "server_tool_use": {
 +                requireValid(nonempty(value.name));
 +                const input = value.input ?? {};
@@ -1365,6 +1476,12 @@ index 0000000000000000000000000000000000000000..b98cb8d128310273014e4490e9c26144
 +    const block = normalizeHostedSearchContent(value);
 +    // One projection for estimation and replay avoids counting wire plus display summaries twice.
 +    // Without a target, estimate conservatively; with one, preserve the adapter's model boundary.
++    if (block.phase === "google_search") {
++        if ((options?.api && options.api !== "google-generative-ai") || options?.isSameModel === false)
++            return undefined;
++        const parts = block.wire.parts;
++        return parts.length ? { parts } : undefined;
++    }
 +    const api = options?.api ?? (block.phase === "web_search_call" ? "openai-responses" : "anthropic-messages");
 +    if (block.phase === "web_search_call") {
 +        if ((api !== "openai-responses" && api !== "azure-openai-responses" && api !== "openai-codex-responses") || options?.isSameModel === false)
