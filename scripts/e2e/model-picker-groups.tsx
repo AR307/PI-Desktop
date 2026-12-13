@@ -231,5 +231,31 @@ globalThis.modelSettingsProbe = async () => {
   assert(!account.models[1].nativeWebSearch && !account.models[1].fastModeAllowed && !draft().fast, "no adjacent model or session edits");
   await open("reopened");
   assert(search().checked && fast().checked, "restored preferences");
+  groups[0].modelCapabilities![first.id].capabilities = {
+    maxTokens: 64000, thinkingLevels: ["low", "high"], supportsImages: true,
+    supportsDocuments: true, nativeWebSearch: true,
+  };
+  groups[1].modelCapabilities![first.id].capabilities = {
+    maxTokens: 8192, thinkingLevels: ["off"], supportsImages: false,
+    supportsDocuments: false, nativeWebSearch: false,
+  };
+  await open("managed");
+  const current = () => document.querySelector(".provider-chosen-row")!;
+  const limits = () => current().querySelectorAll<HTMLInputElement>(".provider-limit-input");
+  const toggles = () => current().querySelectorAll<HTMLInputElement>(".provider-chosen-capability-rows input");
+  const levels = () => [...current().querySelectorAll<HTMLButtonElement>(".provider-chosen-thinking-chips button")];
+  assert(!limits()[0].readOnly && limits()[1].readOnly && limits()[1].value === "64000", "only output is managed");
+  assert(levels().map(level => level.textContent).join() === "low,high" && levels().every(level => level.disabled), "published levels");
+  assert([toggles()[0], toggles()[1], search()].every(input => input.disabled && input.checked), "published features on");
+  assert(!toggles()[2].disabled && !fast().disabled, "subagent and Fast remain editable");
+  toggles()[2].click();
+  await choose("beta");
+  assert(limits()[1].value === "8192" && levels()[0].textContent === "off", "group limits");
+  assert([toggles()[0], toggles()[1], search()].every(input => input.disabled && !input.checked), "published features off");
+  click(".mirrorcoding-model-config-actions button");
+  await until(() => account.models[0].mirrorCodingGroupId === "beta", "persist group");
+  await open("managed-reopened");
+  assert(toggles()[2].checked && limits()[1].value === "8192" && !search().checked, "saved user preference and group");
+  await choose("alpha");
   return { search: search().checked, fastAllowed: fast().checked };
 };

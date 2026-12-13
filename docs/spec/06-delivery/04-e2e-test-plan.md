@@ -618,6 +618,13 @@ reconnect while desktop remains running restores actionable pending plans.
 
 ### Model settings by group
 
+Seed two text routes for one model with different output limits, thinking
+ladders and input/search flags. Change the group in Advanced and verify all
+five values update read-only. Pin context and enable subagent scheduling.
+Save, reopen and refresh the catalog with changed limits and explicit false
+flags. Inspect account and group bindings: preferences persist, each group
+keeps its own capabilities, and models.dev does not replace the output cap.
+
 Run `node scripts/e2e-model-picker-groups.mjs` with the isolated Electron
 profile. In Advanced, switch a model between Responses, Messages and Chat
 Completions and compare search and Fast against the selected route. Check

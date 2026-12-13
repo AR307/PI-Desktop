@@ -40,7 +40,7 @@ type FastModeHintKey =
 export type ModelAdvancedSettingsProps = {
   id: string;
   hidden: boolean;
-  group?: { selector: ReactNode; nativeWebSearch: boolean; fast: boolean };
+  group?: { selector: ReactNode; nativeWebSearch: boolean; fast: boolean; managed: boolean };
   binding: ModelBinding;
   /** Published record, the baseline the capability checkboxes follow. */
   info?: ModelInfo;
@@ -75,11 +75,8 @@ export function ModelAdvancedSettings({
   updateBinding,
 }: ModelAdvancedSettingsProps) {
   const { t } = useTranslation();
-  // The catalog is a baseline, not a capability gate. Always show the
-  // canonical ladder so a proxy or newly released model can be configured
-  // before models.dev catches up.
-  const levelChoices = THINKING_LEVELS;
   const enabledLevels = sortThinkingLevels(binding.thinkingLevels);
+  const levelChoices = group?.managed ? enabledLevels : THINKING_LEVELS;
   const publishedImages = info ? modelMatchesFilter(info, "vision") : false;
   const publishedDocuments = info ? modelMatchesFilter(info, "pdf") : false;
   const showReasoningEffort =
@@ -133,6 +130,7 @@ export function ModelAdvancedSettings({
           />
           <TokenLimitField
             label={t("settings.maxOutput")}
+            readOnly={group?.managed}
             presets={MAX_OUTPUT_PRESETS}
             value={binding.maxTokens}
             onChange={(tokens) =>
@@ -150,7 +148,7 @@ export function ModelAdvancedSettings({
           {t("settings.supportedThinkingLevels")}
           {/* Nothing published means every level here is a manual override;
               that is what the mark explains. */}
-          {publishedLevels.length === 0 ? (
+          {!group?.managed && publishedLevels.length === 0 ? (
             <HelpIcon label={t("settings.thinkingManualOverrideHint")} />
           ) : null}
         </span>
@@ -167,6 +165,7 @@ export function ModelAdvancedSettings({
                 type="button"
                 className={cx("provider-thinking-chip", on && "selected")}
                 ariaLabel={level}
+                disabled={group?.managed}
                 tooltip={level}
                 aria-pressed={on}
                 onClick={() => {
@@ -274,12 +273,14 @@ export function ModelAdvancedSettings({
           <CapabilityToggle
             label={t("settings.imageInput")}
             published={publishedImages}
+            disabled={group?.managed}
             value={binding.supportsImages}
             onChange={(next) => updateBinding(binding.id, { supportsImages: next })}
           />
           <CapabilityToggle
             label={t("settings.documentInput")}
             published={publishedDocuments}
+            disabled={group?.managed}
             value={binding.supportsDocuments}
             onChange={(next) => updateBinding(binding.id, { supportsDocuments: next })}
           />
@@ -308,7 +309,7 @@ export function ModelAdvancedSettings({
             <Checkbox
               className="provider-chosen-capability"
               checked={group?.nativeWebSearch !== false && binding.nativeWebSearch === true}
-              disabled={!searchAvailable}
+              disabled={group?.managed || !searchAvailable}
               onChange={(event) =>
                 updateBinding(binding.id, {
                   nativeWebSearch: event.target.checked || undefined,
@@ -388,6 +389,7 @@ function ImageModelToggle({
 
 type TokenLimitFieldProps = {
   label: string;
+  readOnly?: boolean;
   hint?: string;
   presets: readonly LimitPreset[];
   value: number | undefined;
@@ -399,7 +401,7 @@ type TokenLimitFieldProps = {
  * (#202) below it. Clicking a stop writes its token count; the input stays
  * hand-editable off the ladder.
  */
-function TokenLimitField({ label, hint, presets, value, onChange }: TokenLimitFieldProps) {
+function TokenLimitField({ label, hint, presets, value, readOnly, onChange }: TokenLimitFieldProps) {
   const active = matchPresetIndex(presets, value);
   return (
     <div className="provider-chosen-field provider-limit-field">
@@ -414,11 +416,12 @@ function TokenLimitField({ label, hint, presets, value, onChange }: TokenLimitFi
           inputMode="numeric"
           aria-label={label}
           className="provider-limit-input"
+          readOnly={readOnly}
           value={value}
           onChange={(event) => onChange(Number(event.target.value) || 0)}
         />
       </div>
-      <div className="provider-limit-presets" role="group" aria-label={label}>
+      {!readOnly && <div className="provider-limit-presets" role="group" aria-label={label}>
         {presets.map((preset, index) => {
           const on = active === index;
           return (
@@ -435,13 +438,14 @@ function TokenLimitField({ label, hint, presets, value, onChange }: TokenLimitFi
             </TooltipButton>
           );
         })}
-      </div>
+      </div>}
     </div>
   );
 }
 
 type CapabilityToggleProps = {
   label: string;
+  disabled?: boolean;
   /** What models.dev publishes for this model. */
   published: boolean;
   /** Stored override: `true`/`false` explicit, `null`/undefined follows. */
@@ -456,13 +460,14 @@ type CapabilityToggleProps = {
  * selected boolean is explicit and stays pinned even if it currently agrees
  * with models.dev; catalog refreshes must not undo a deliberate choice.
  */
-function CapabilityToggle({ label, published, value, onChange }: CapabilityToggleProps) {
+function CapabilityToggle({ label, published, value, disabled, onChange }: CapabilityToggleProps) {
   const effective = typeof value === "boolean" ? value : published;
   return (
     <span className="provider-chosen-capability-item">
       <Checkbox
         className="provider-chosen-capability"
         checked={effective}
+        disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}
         label={label}
       />

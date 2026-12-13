@@ -1,3 +1,10 @@
+## 2026-12-13 - Group-managed MirrorCoding chat capabilities
+
+- Use the published output cap, thinking levels, image/PDF input and native
+  search per group. Keep context and AI scheduling on the account binding.
+- Render managed values in the existing model picker and use the active
+  group's projection at launch, including after a catalog refresh.
+
 ## 2026-12-13 - Gemini native search and checkbox visibility
 
 - Enable Gemini Developer API search per model, preserving function tools,

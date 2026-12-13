@@ -18,6 +18,64 @@ fn account_provider_id(account_id: i64) -> String {
     format!("mirrorcoding-account-{account_id}")
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatCapabilities {
+    max_tokens: u32,
+    thinking_levels: Vec<String>,
+    supports_images: bool,
+    supports_documents: bool,
+    native_web_search: bool,
+}
+
+/// Only directory-owned fields vary by group. User choices stay on the account.
+pub(crate) fn apply_group_capabilities(
+    metadata: &MirrorCodingProvider,
+    binding: &mut ModelBinding,
+) -> Result<()> {
+    let client = if let Some(groups) = &metadata.groups {
+        let Some(group) = groups
+            .iter()
+            .find(|g| Some(&g.id) == binding.mirror_coding_group_id.as_ref())
+        else {
+            return Ok(());
+        };
+        &group.client
+    } else {
+        &metadata.client
+    };
+    let Some(raw) = client
+        .model_capabilities
+        .get(&binding.id)
+        .and_then(|entry| entry.get("capabilities"))
+    else {
+        return Ok(());
+    };
+    let caps = ChatCapabilities::deserialize(raw)?;
+    binding.max_tokens = caps.max_tokens;
+    binding.max_tokens_source = Some("catalog".into());
+    binding.thinking_levels = caps.thinking_levels;
+    if !binding
+        .default_thinking_level
+        .as_ref()
+        .is_some_and(|level| {
+            binding.thinking_levels.contains(level)
+                || (level == "omit" && binding.thinking_levels.iter().any(|l| l != "off"))
+        })
+    {
+        binding.default_thinking_level = binding
+            .thinking_levels
+            .iter()
+            .find(|l| l.as_str() == "medium")
+            .or_else(|| binding.thinking_levels.first())
+            .cloned();
+    }
+    binding.supports_images = Some(caps.supports_images);
+    binding.supports_documents = Some(caps.supports_documents);
+    binding.native_web_search = Some(caps.native_web_search);
+    Ok(())
+}
+
 fn route_metadata(metadata: &MirrorCodingProvider) -> MirrorCodingGroupRoute {
     MirrorCodingGroupRoute {
         client: metadata.client.clone(),
@@ -154,9 +212,10 @@ pub(crate) fn project_account_model_settings(
                     .cloned()
                     .unwrap_or_else(|| model.clone());
                 next.mirror_coding_group_id = Some(metadata.group_id.clone());
-                next
+                apply_group_capabilities(&metadata, &mut next)?;
+                Ok(next)
             })
-            .collect::<Vec<_>>();
+            .collect::<Result<Vec<_>>>()?;
         config["models"] = serde_json::to_value(normalize_model_bindings(&projected))?;
         db.conn().execute(
             "UPDATE providers SET config_json = ?1, updated_at = ?2 WHERE id = ?3",
@@ -194,7 +253,11 @@ pub fn sync_mirrorcoding(db: &Database, input: MirrorCodingProviderSync) -> Resu
         .find(|(id, _)| id == &account_id_key)
         .map(|(_, raw)| config_model_bindings(raw, None, &account_id_key))
         .unwrap_or_default();
-    let models = merge_account_models(&input.groups, &previous_models);
+    let account_metadata = account_metadata(account_id, &input.groups);
+    let mut models = merge_account_models(&input.groups, &previous_models);
+    for model in &mut models {
+        apply_group_capabilities(&account_metadata, model)?;
+    }
     for group in &input.groups {
         let metadata = &group.metadata;
         if metadata.account_id != account_id
@@ -223,9 +286,10 @@ pub fn sync_mirrorcoding(db: &Database, input: MirrorCodingProviderSync) -> Resu
                     .cloned()
                     .unwrap_or_else(|| model.clone());
                 selected.mirror_coding_group_id = Some(metadata.group_id.clone());
-                selected
+                apply_group_capabilities(metadata, &mut selected)?;
+                Ok(selected)
             })
-            .collect::<Vec<_>>();
+            .collect::<Result<Vec<_>>>()?;
         let config = serde_json::json!({ "mirrorCoding": metadata, "models": projected_models });
         tx.execute(
             "INSERT INTO providers (id, name, vendor_key, type, protocol, enabled, base_url, auth_kind, config_json, created_at, updated_at)
@@ -242,7 +306,6 @@ pub fn sync_mirrorcoding(db: &Database, input: MirrorCodingProviderSync) -> Resu
         )?;
     }
 
-    let account_metadata = account_metadata(account_id, &input.groups);
     let account_enabled = !models.is_empty();
     let account_config = serde_json::json!({ "mirrorCoding": account_metadata, "models": models });
     tx.execute(
