@@ -133,10 +133,10 @@ try {
       projectPath: workspace,
       commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
     });
-    const prompt = async (id, expectedErrors = 0) => {
+    const prompt = async (id, selection = expansion) => {
       const { turnId } = await host.call("session.beginTurn", { sessionId: session.id });
       await host.call("session.appendMessage", { sessionId: session.id, turnId,
-        message: { id, role: "user", content: expansion.expanded, command: expansion.command, createdAt: new Date().toISOString() } });
+        message: { id, role: "user", content: selection.expanded, command: selection.command, createdAt: new Date().toISOString() } });
       let timer;
       const turn = { errors: [], toolResults: [] };
       const ended = new Promise((resolve, reject) => {
@@ -145,25 +145,32 @@ try {
       });
       turns.set(turnId, turn);
       try {
-        await sidecar.call("agent.prompt", { ...params(), turnId, userMessageId: id, content: expansion.expanded, mcpServerIds: expansion.mcpServerIds, mcpToolNames: expansion.mcpToolNames });
+        await sidecar.call("agent.prompt", { ...params(), turnId, userMessageId: id, content: selection.expanded, mcpServerIds: selection.mcpServerIds, mcpToolNames: selection.mcpToolNames });
         await ended;
         await writes;
         if (writeError) throw writeError;
         assert.deepEqual(turn.errors, [], JSON.stringify(turn.errors));
-        assert.equal(turn.toolResults.filter((event) => event.isError).length, expectedErrors, JSON.stringify(turn.toolResults));
+        assert.equal(turn.toolResults.filter((event) => event.isError).length, 0, JSON.stringify(turn.toolResults));
         await host.call("session.endTurn", { turnId, status: "completed", createNotification: false });
         return turn;
       } finally { clearTimeout(timer); turns.delete(turnId); }
     };
     const detail = async () => (await host.call("session.get", { id: session.id })).session;
     try {
+      // A chat started before MCP authorization must accept new tools on its next turn.
+      const authorizedTools = pluginTools;
+      pluginTools = [];
+      await prompt("before-mcp", { expanded: "Say hello." });
+      assert.equal(executedTools.length, 0);
+      pluginTools = authorizedTools;
       responses.push({name:"mcp_chosen_probe_5",args:{}});
       const result = await prompt("mcp-user");
       assert.deepEqual(executedTools,["mcp_chosen_probe_5"]);
       assert.equal(result.toolResults.length,1);
       assert(JSON.stringify(result.toolResults[0].result).includes(nonce));
-      assert.equal(requests.length,2);
-      assert(requests[1].messages.some(message => message.role === "tool" && JSON.stringify(message).includes(nonce)));
+      assert.equal(requests.length,3);
+      assert(requests[2].messages.some(message => message.role === "tool" && JSON.stringify(message).includes(nonce)));
+      assert((await detail()).messages.some(row => row.id === "before-mcp"));
       assert.equal((await detail()).messages.find(row=>row.id==="mcp-user").command,expansion.command);
       console.log("PASS: composer catalog → exact server selection → production sidecar → Host permission gate → real stdio MCP tools/call → provider follow-up");
       console.log("PASS: sixth selected tool executes without ToolSearch; server-only nonce reaches the model; original slash command persists");

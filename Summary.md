@@ -1,3 +1,12 @@
+## 2026-12-13 - MCP setup and chat refresh
+
+- Add MCP lets users select Global or Project before saving. All defaults
+  to Global for manual creation.
+- Keep the browser link and cancellation available during login. Confirm
+  discovery against the saved owner before reporting success.
+- Refresh open command menus when MCP changes and retire stale reads.
+  Verify a previously active chat can use the new tools on its next turn.
+
 ## 2026-12-13 - Group-managed MirrorCoding chat capabilities
 
 - Use the published output cap, thinking levels, image/PDF input and native

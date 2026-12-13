@@ -94,7 +94,7 @@ handle(IPC.invoke.mcpList, async (query: Partial<AgentCapabilityQuery> = {}) => 
     sendToRenderer(IPC.event.pluginChanged, { reason: "mcp", pluginId: res.server?.id });
     if (res.server && res.server.enabled !== false) {
       void userMcp
-        .test(res.server.id, currentWorkspacePath())
+        .test(res.server.id, res.server.projectPath ?? currentWorkspacePath(), res.server)
         .then(() => {
           sendToRenderer(IPC.event.pluginChanged, { reason: "mcp", pluginId: res.server.id });
         })

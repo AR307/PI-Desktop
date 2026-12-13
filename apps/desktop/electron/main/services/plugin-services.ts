@@ -503,12 +503,9 @@ export function createPluginServices({
     openExternal: (url) => safeOpenExternal(url),
     log: (level, message, data) => logger.app("plugin", level, message, { data }),
     onAuthorized: async (serverId, record): Promise<McpServerStatus> => {
-      const existed = userMcp.listRecords().some((item) => item.id === serverId);
-      userMcp.invalidate(serverId);
-      // A server no workspace lists yet is tested as saved, without being
-      // adopted into a list, and its probe connection is dropped afterwards.
-      const status: McpServerStatus = await userMcp.test(serverId, null, existed ? undefined : record);
-      if (!existed) userMcp.invalidate(serverId);
+      // Retry the exact saved owner, keeping its live tools for the next turn.
+      const status = await userMcp.test(serverId, record?.projectPath ?? getWorkspacePath(), record);
+      await invalidateCacheWarming();
       sendToRenderer(IPC.event.pluginChanged, { reason: "mcp", pluginId: serverId });
       return status;
     },

@@ -738,7 +738,6 @@ export class McpOAuthManager {
 
             this.deps.log?.("info", "opening browser for mcp oauth", {
               serverId: session.serverId,
-              authUrl: authUrl.toString(),
             });
 
             const opened = await this.deps.openExternal(authUrl.toString()).then(
@@ -760,13 +759,9 @@ export class McpOAuthManager {
       });
 
       // Hook for post-auth runtime updates (re-testing server and refreshing status)
-      let status: McpServerStatus | undefined;
-      if (this.deps.onAuthorized) {
-        try {
-          status = await this.deps.onAuthorized(session.serverId, session.record);
-        } catch {
-          // Status will fallback to default below
-        }
+      const status = await this.deps.onAuthorized?.(session.serverId, session.record);
+      if (status && status.state !== "ready") {
+        throw new Error(status.authRequired ? "MCP authorization required (401)" : "MCP connection failed after authorization");
       }
 
       this.emit({

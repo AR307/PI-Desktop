@@ -12,7 +12,7 @@ import {
   type McpTransport,
   type ProjectRecord,
 } from "@pi-desktop/shared";
-import { Button, Field, HelpIcon, Input, SettingsToggle, TooltipButton, cx, portalOverlay } from "../ui";
+import { Button, Field, HelpIcon, Input, SegmentedControl, SettingsToggle, TooltipButton, cx, portalOverlay } from "../ui";
 import { IconPlay, IconServer, IconTerminal, IconX } from "../icons";
 import { ScopeControl } from "./ScopeControl";
 import { KeyValueRows, pairsToRecord, recordToPairs, type KeyValuePair } from "./KeyValueRows";
@@ -175,11 +175,13 @@ function ManagementScope({
   setDraft,
   level,
   projectName,
+  onLevelChange,
 }: {
   draft: McpDraft;
   setDraft: (next: McpDraft) => void;
   level: AgentCapabilityLevel;
   projectName?: string;
+  onLevelChange?: (level: AgentCapabilityLevel) => void;
 }) {
   const { t } = useTranslation();
   const label =
@@ -190,7 +192,17 @@ function ManagementScope({
     <div className="agent-mcp-scope">
       <div className="agent-mcp-scope-copy">
         <span className="agent-mcp-scope-label">
-          {label}
+          {onLevelChange ? (
+            <SegmentedControl
+              label={t("settings.scope")}
+              value={level}
+              onChange={onLevelChange}
+              options={[
+                { value: "global", label: t("settings.globalScope") },
+                { value: "project", label: t("settings.projectScope", { project: projectName || t("settings.currentProject") }) },
+              ]}
+            />
+          ) : label}
           {/* What the level reaches is part of naming the level, so the answer
               rides on the label instead of a line under it. */}
           <HelpIcon
@@ -251,6 +263,7 @@ export function McpEditorSheet({
   onSave,
   onTest,
   managementLevel,
+  onLevelChange,
   managementProjectName,
 }: {
   draft: McpDraft;
@@ -267,6 +280,7 @@ export function McpEditorSheet({
   onTest: () => void;
   /** When set, render the compact global/project scope instead of ScopeControl. */
   managementLevel?: AgentCapabilityLevel;
+  onLevelChange?: (level: AgentCapabilityLevel) => void;
   managementProjectName?: string;
 }) {
   const { t } = useTranslation();
@@ -534,6 +548,7 @@ export function McpEditorSheet({
                 draft={draft}
                 setDraft={setDraft}
                 level={managementLevel}
+                onLevelChange={onLevelChange}
                 projectName={managementProjectName}
               />
             ) : (

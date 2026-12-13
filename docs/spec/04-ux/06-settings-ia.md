@@ -822,9 +822,9 @@ system while preserving their different data ownership:
   the primary action's tooltip names that destination so the choice is never
   implicit. Choosing Project without a selected project reports that instead
   of failing silently.
-  MCP creation and inline imports are the exception: All uses the selected
-  project when present and otherwise Global. Explicit Global/Project retain
-  their ownership. An opened editor pins its project owner; changing the page's
+  In Add MCP, the user can switch between Global and the selected project
+  before saving. Inline imports under All use the selected project when
+  present, otherwise Global. An opened editor pins its project owner. Changing the page's
   selected project cannot move an existing definition (#1953).
   Save refreshes the list at the editor's pinned destination before checking
   duplicate IDs/names. A same-name definition in another project cannot block
@@ -900,7 +900,7 @@ system while preserving their different data ownership:
   opens inline on the MCP page. Imported servers follow the current Global /
   Project filter and selected project; secrets and header values are never
   shown in candidate rows.
-- MCP Market installs into the same destination as Add: the selected project
+- MCP Market installs into the same destination as inline imports, the selected project
   under All when present, Global otherwise or under explicit Global, and the
   selected project under Project. Its installed badges reflect
   only that destination, so an entry in another level can still be installed

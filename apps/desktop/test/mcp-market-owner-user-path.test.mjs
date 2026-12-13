@@ -131,8 +131,10 @@ window.mcpMarketOwnerProbe = async () => {
     type(document.querySelector('input[placeholder="-y @upstash/context7-mcp"]'), "-y fixture-server");
     click(button(i18n.t("common.save")));
     await until(() => writes.length === 1, "Create did not save");
-    assert(writes[0].level === level, "Creation wrote to wrong level");
-    assert(writes[0].projectPath === (level === "project" ? project : undefined), "Creation wrote to wrong project");
+    const createLevel = filter === "project" ? "project" : "global";
+    assert(writes[0].level === createLevel, "Creation wrote to wrong level");
+    assert(writes[0].projectPath === (createLevel === "project" ? project : undefined), "Creation wrote to wrong project");
+    assert(writes[0].scope.mode === (createLevel === "project" ? "projects" : "global"), "Activation scope must match owner");
     await until(() => !document.querySelector('[role="dialog"]'), "Editor did not close");
     click(document.querySelector('[aria-controls="agent-mcp-import-panel"]'));
     click(button(i18n.t("settings.importScan")));
@@ -175,6 +177,9 @@ window.mcpMarketOwnerProbe = async () => {
         click(document.querySelector('[aria-label="' + i18n.t("settings.editMcpOf", { name: "Existing fixture" }) + '"]'));
       } else {
         click(button(i18n.t("settings.addMcp")));
+        const scopes = document.querySelectorAll('.agent-mcp-scope [role="radio"]');
+        assert(scopes[0]?.getAttribute("aria-checked") === "true", "New MCP should default to global in All");
+        click(scopes[1]);
         type(document.querySelector('input[placeholder="' + i18n.t("extensions.mcp.labelPlaceholder") + '"]'), "Existing fixture");
         type(document.querySelector('input[placeholder="-y @upstash/context7-mcp"]'), "-y fixture-server");
       }
@@ -218,6 +223,8 @@ window.mcpMarketOwnerProbe = async () => {
   click([...document.querySelectorAll('.agent-capability-segment button[role="radio"]')]
     .find((node) => node.textContent.trim().startsWith(i18n.t("settings.capabilityFilterProject"))));
   assert(button(i18n.t("settings.mcpMarket.browse")).disabled, "Project market requires a project");
+  click(button(i18n.t("settings.addMcp")));
+  assert(!document.querySelector('[role="dialog"]'), "Project creation without a project cannot switch to global");
   flushSync(() => root.render(<><McpMarketPanel level="project" installedIds={[]} onBack={() => {}} onInstalled={() => {}} /><ToastHost /></>));
   await until(marketAction, "Market guard fixture missing");
   click(marketAction());
