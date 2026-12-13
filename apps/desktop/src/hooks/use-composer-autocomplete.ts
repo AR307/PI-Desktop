@@ -20,6 +20,7 @@ import {
   fetchComposerCommands,
   prewarmComposerCommands,
   readComposerCommandsCache,
+  resetComposerCommandCache,
 } from "../lib/composer-command-source";
 import { useAppStore } from "../stores/app-store";
 
@@ -273,6 +274,14 @@ export function useComposerAutocomplete({
   const triggerKey = trigger ? `${trigger.mode}:${trigger.tokenStart}` : null;
   const dismissed = triggerKey !== null && triggerKey === dismissedKey;
 
+  const [mcpRevision, setMcpRevision] = useState(0);
+  useEffect(() => api.onPluginChanged(({ reason }) => {
+    if (reason !== "mcp") return;
+    resetComposerCommandCache();
+    setCommands(null);
+    setMcpRevision((revision) => revision + 1);
+  }), []);
+
   // Escape-dismissal clears once the trigger token goes away.
   useEffect(() => {
     if (dismissedKey && triggerKey !== dismissedKey) setDismissedKey(null);
@@ -331,7 +340,7 @@ export function useComposerAutocomplete({
     return () => {
       cancelled = true;
     };
-  }, [trigger?.mode, dismissed, workspaceKey, hasWorkspace, sessionId, agentMode]);
+  }, [trigger?.mode, dismissed, workspaceKey, hasWorkspace, sessionId, agentMode, mcpRevision]);
 
   // The Agents group reads the same catalog `Task` is built from. A failed
   // read leaves the group empty; the file rows still answer.
@@ -395,7 +404,7 @@ export function useComposerAutocomplete({
   useEffect(() => {
     if (!enabled || !ready) return;
     return prewarmComposerCommands(workspaceKey, agentMode);
-  }, [enabled, ready, workspaceKey, agentMode]);
+  }, [enabled, ready, workspaceKey, agentMode, mcpRevision]);
 
   const items = useMemo<AutocompleteItem[]>(() => {
     if (!trigger || dismissed) return [];

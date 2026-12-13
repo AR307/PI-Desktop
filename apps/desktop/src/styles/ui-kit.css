@@ -567,7 +567,7 @@
   left: 5px;
   width: 5px;
   height: 9px;
-  border: solid var(--ds-bg);
+  border: solid var(--ds-bg-primary);
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
@@ -579,7 +579,7 @@
   left: 3px;
   width: 9px;
   height: 2px;
-  background: var(--ds-bg);
+  background: var(--ds-bg-primary);
   border: 0;
   transform: none;
 }

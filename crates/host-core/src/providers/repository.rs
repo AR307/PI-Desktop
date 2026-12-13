@@ -312,7 +312,7 @@ pub(crate) fn create_provider_with_id(
 pub fn update_provider(
     db: &Database,
     secrets: &SecretStore,
-    input: ProviderUpdateInput,
+    mut input: ProviderUpdateInput,
 ) -> Result<Option<ProviderPublic>> {
     let Some(current) = get_provider(db, secrets, &input.id)? else {
         return Ok(None);
@@ -327,8 +327,13 @@ pub fn update_provider(
     }
     // Validate before any side effect: a rejected alias must not replace the
     // stored secret.
-    if let Some(models) = input.models.as_deref() {
+    if let Some(models) = input.models.as_deref_mut() {
         validate_model_aliases(models)?;
+        if let Some(metadata) = &current.mirror_coding {
+            for model in models {
+                super::mirrorcoding::apply_group_capabilities(metadata, model)?;
+            }
+        }
     }
     let raw_config: String = db.conn().query_row(
         "SELECT config_json FROM providers WHERE id = ?1",

@@ -7,7 +7,18 @@ export const MIRRORCODING_ORIGIN = "https://console.mirrorcoding.xyz" as const;
 export type MirrorCodingEndpoint = "openai" | "openai-response" | "anthropic" | "gemini";
 export type MirrorCodingImageEndpoint = "image-generation" | "image-edit";
 export type MirrorCodingFastCapability = { enabled: boolean; supportedEndpointTypes: string[] };
-export type MirrorCodingModelCapability = { modes: string[]; fast?: MirrorCodingFastCapability };
+export type MirrorCodingChatCapabilities = {
+  maxTokens: number;
+  thinkingLevels: ModelBinding["thinkingLevels"];
+  supportsImages: boolean;
+  supportsDocuments: boolean;
+  nativeWebSearch: boolean;
+};
+export type MirrorCodingModelCapability = {
+  modes: string[];
+  fast?: MirrorCodingFastCapability;
+  capabilities?: MirrorCodingChatCapabilities;
+};
 export type MirrorCodingPublishedRoutes = {
   modelCapabilities?: Record<string, MirrorCodingModelCapability>;
   supportedEndpoints?: Record<string, { path: string; method: string }>;

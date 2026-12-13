@@ -61,6 +61,13 @@ same-origin Responses while search is enabled. Only exact official HTTPS origins
 and paths match, saved provider settings are never rewritten, and the model,
 registry, history restoration, and delegation all use the same effective API.
 
+Amended 2026-12-13: the Gemini Developer API (`google-generative-ai`) supports
+the same opt-in. The adapter keeps local function declarations, requests
+server-side tool events for mixed tools, and projects grounding queries and
+links into a `google_search` round. Only the signed tool parts are needed for
+same-model Gemini replay; grounding metadata and provider HTML are not input.
+Vertex and Chat Completions do not inherit this capability.
+
 ## Consequences
 
 - Enabling the tool is per model, always-on once enabled, and effective on the

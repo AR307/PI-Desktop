@@ -384,7 +384,7 @@ test("main forwards the complete models.dev model record to the sidecar", () => 
   assert.doesNotMatch(sessionLaunchSource, /modelCompat/);
 });
 
-test("settings offers the canonical thinking levels for explicit overrides", () => {
+test("settings preserves explicit thinking overrides outside group-managed routes", () => {
   // Published levels still seed known-model bindings, but the catalog is not a
   // gate: proxies and newly released models need the same opt-in controls.
   assert.match(settingsSource, /publishedThinkingLevels/);
@@ -394,7 +394,6 @@ test("settings offers the canonical thinking levels for explicit overrides", () 
     /publishedLevelsById[\s\S]*?publishedThinkingLevels\(row\.info\)/,
   );
   assert.match(settingsSource, /settings\.thinkingManualOverrideHint/);
-  assert.match(settingsSource, /const levelChoices = THINKING_LEVELS/);
   // Explicit selections, including levels absent from the catalog, survive
   // save and are resolved by the runtime for the configured endpoint.
   assert.doesNotMatch(

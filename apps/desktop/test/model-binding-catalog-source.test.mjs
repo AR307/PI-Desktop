@@ -63,6 +63,19 @@ test("a catalog-sourced binding adopts the bundled models.dev value", async () =
   assert.equal(enrichedContextWindow(runtime, binding), CORRECTED_CONTEXT_WINDOW);
 });
 
+test("MirrorCoding output follows the group catalog rather than the same models.dev id", async () => {
+  const runtime = await fixtureRuntime();
+  const provider = providerFor({
+    id: "gpt-6.1-sol", contextWindow: 234567, contextWindowSource: "user",
+    maxTokens: 8192, maxTokensSource: "catalog", thinkingLevels: ["low", "high"],
+  });
+  assert.notEqual(runtime.enrichProvider(provider).models[0].maxTokens, 8192);
+  provider.mirrorCoding = { scope: "group", groupId: "standard" };
+  const [binding] = runtime.enrichProvider(provider).models;
+  assert.equal(binding.maxTokens, 8192);
+  assert.equal(binding.contextWindow, 234567);
+});
+
 test("a user output cap stays pinned independently of its catalog window", async () => {
   const runtime = await fixtureRuntime();
   const edited = {

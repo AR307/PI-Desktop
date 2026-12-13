@@ -1,3 +1,4 @@
+import { nativeWebSearchSupportedOn, THINKING_LEVELS, type MirrorCodingChatCapabilities } from "@pi-desktop/shared";
 import type {
   ImageGenerationCapability, MirrorCodingCatalog, MirrorCodingEndpoint,
   MirrorCodingImageRoutes, MirrorCodingProvider, MirrorCodingProviderSync, ModelBinding,
@@ -33,6 +34,24 @@ function optionalStringArray(value: unknown): string[] | undefined {
     throw new Error("invalid_catalog");
   }
   return value.map((item) => item.trim());
+}
+
+function parseChatCapabilities(value: unknown): MirrorCodingChatCapabilities | undefined {
+  if (value == null) return undefined;
+  const data = record(value);
+  const levels = optionalStringArray(data.thinking_levels);
+  const maxTokens = data.max_output_tokens;
+  if (!levels || levels.some(level => !THINKING_LEVELS.some(item => item === level)) ||
+      typeof maxTokens !== "number" || !Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 0xffffffff ||
+      typeof data.supports_images !== "boolean" || typeof data.supports_pdf !== "boolean" ||
+      typeof data.native_web_search !== "boolean") throw new Error("invalid_catalog");
+  return {
+    maxTokens,
+    thinkingLevels: levels.length ? THINKING_LEVELS.filter(level => levels.includes(level)) : ["off"],
+    supportsImages: data.supports_images,
+    supportsDocuments: data.supports_pdf,
+    nativeWebSearch: data.native_web_search,
+  };
 }
 
 function parseImageCapability(value: unknown): NonNullable<MirrorCodingCatalog["groups"][number]["models"][number]["image"]> | undefined {
@@ -103,6 +122,7 @@ export function parseCatalog(value: unknown): MirrorCodingCatalog {
       if (fast && !fastEndpoints) throw new Error("invalid_catalog");
       return { id: modelId, modes, supportedEndpointTypes: endpointTypes.map(string),
         ...(fast ? { fast: { enabled: fast.enabled as boolean, supportedEndpointTypes: fastEndpoints! } } : {}),
+        capabilities: parseChatCapabilities(model.capabilities),
         image: parseImageCapability(model.image) };
     });
     return {
@@ -173,7 +193,13 @@ export function compileCatalog(catalog: MirrorCodingCatalog, modelsDev: ModelsDe
           catalog.supportedEndpoints[imageReferenceKind]?.method === "POST" &&
           catalog.supportedEndpoints[imageReferenceKind]?.path === IMAGE_ENDPOINTS[imageReferenceKind].path;
         if (!endpoint && !imageGeneration) continue;
-        modelCapabilities[model.id] = { modes: model.modes, ...(model.fast ? { fast: model.fast } : {}) };
+        const capabilities = endpoint && model.capabilities ? {
+          ...model.capabilities,
+          nativeWebSearch: model.capabilities.nativeWebSearch && nativeWebSearchSupportedOn(ENDPOINTS[endpoint].api),
+        } : undefined;
+        modelCapabilities[model.id] = {
+          modes: model.modes, ...(model.fast ? { fast: model.fast } : {}), ...(capabilities && { capabilities }),
+        };
         if (endpoint) routes[model.id] = endpoint;
         if (imageGeneration && model.image) {
           imageRoutes[model.id] = {
@@ -193,11 +219,15 @@ export function compileCatalog(catalog: MirrorCodingCatalog, modelsDev: ModelsDe
             supports_chat: model.image.supportsChat ?? false,
           };
         }
+        const thinkingLevels = capabilities?.thinkingLevels ?? config.supportedThinkingLevels ?? [];
         models.push({
           id: model.id, contextWindow: config.contextWindow, contextWindowSource: "catalog",
-          maxTokens: config.maxTokens, thinkingLevels: [...config.supportedThinkingLevels ?? []],
-          defaultThinkingLevel: config.reasoning ? (config.supportedThinkingLevels?.includes("medium") ? "medium" : config.supportedThinkingLevels?.[0] ?? "off") : "off",
-          supportsImages: config.input.includes("image"), supportsDocuments: config.modalities?.input.includes("pdf") ?? false,
+          maxTokens: capabilities?.maxTokens ?? config.maxTokens,
+          ...(capabilities && { maxTokensSource: "catalog", nativeWebSearch: capabilities.nativeWebSearch }),
+          thinkingLevels: [...thinkingLevels],
+          defaultThinkingLevel: capabilities || config.reasoning ? (thinkingLevels.includes("medium") ? "medium" : thinkingLevels[0] ?? "off") : "off",
+          supportsImages: capabilities?.supportsImages ?? config.input.includes("image"),
+          supportsDocuments: capabilities?.supportsDocuments ?? config.modalities?.input.includes("pdf") ?? false,
           mirrorCodingGroupId: group.id,
         });
       }

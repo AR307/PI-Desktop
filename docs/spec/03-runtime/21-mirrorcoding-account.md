@@ -57,10 +57,24 @@ an account model.
 
 The account row is a settings projection rather than a second selectable route
 in the composer. Group rows remain the explicit `providerId` route for session
-history. Updating account model settings projects context, output, temperature,
-reasoning defaults, and the selected group to the retained group rows. A
+history. Updating account settings projects context, AI scheduling, temperature
+and the preferred thinking level to retained group rows. A
 catalog refresh preserves a selected group while that group still exposes the
 model; an unavailable selection stays visible as invalid until the user chooses again.
+
+### Group-managed chat capabilities
+
+An optional `groups[].models[].capabilities` in the authenticated catalog
+owns `max_output_tokens`, `thinking_levels`, `supports_images`, `supports_pdf`
+and `native_web_search` together. Only valid text routes consume it. An
+explicit false clears a previous grant. Image generation and Fast are separate.
+The search transport must also support native search. A missing block leaves
+the binding editable. A published output cap takes precedence over models.dev.
+
+Advanced settings show these values read-only for the selected group. Host
+applies each route's own values on sync and save. Keep the preferred thinking
+level when allowed; the user still chooses a session level. Neither context
+window nor subagent availability can be set through this block.
 
 ## Request path
 
@@ -126,7 +140,22 @@ time cover the last hour; 60 chronological minute samples form the compact
 availability strip. The client neither probes models nor changes catalog,
 session, account or billing state.
 
+## Advanced model settings
+
+Each row follows its own selected group immediately. An unassigned model
+saves the first group shown; an unavailable saved group requires reselection.
+Native web search is selectable on `openai-response`, `anthropic` and `gemini`
+chat routes. Gemini sends Google Search alongside existing function tools;
+grounded sources use the hosted-search row. Switching to an unsupported route shows the option off without
+discarding the model preference. The actual request wire gates tool inclusion.
+
 ## Fast requests
+
+The Advanced Fast checkbox permits `/fast` for the model only on declared
+Fast routes. The command uses the same session `fast` field as the manual
+picker, never OpenAI priority. The picker remains independent of command
+opt-in. Saving settings does not request Fast. A request can still be turned
+off after its grant is withdrawn.
 
 Fast is a per-session next-turn preference, off for new sessions. Rust stores
 it alongside existing settings, atomically with provider/model updates. Main

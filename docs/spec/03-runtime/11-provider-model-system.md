@@ -410,8 +410,9 @@ array remain future work. A legacy provider with only `defaultModelId` is
 materialized as one fallback binding on host read and upgraded to `models` on
 the next provider write.
 
-`ModelBinding.fastModeAllowed` (boolean, default false, ADR 0334): lets the
-session `/fast` switch request OpenAI's priority service tier
+`ModelBinding.fastModeAllowed` (boolean, default false, ADR 0334) enables
+`/fast`. MirrorCoding uses its [group-specific Fast request](21-mirrorcoding-account.md#fast-requests).
+For other providers the command requests OpenAI's priority service tier
 (`service_tier: "priority"`) for this model. Model settings enable the checkbox
 only for Responses wires: `openai_codex_responses` (ChatGPT subscription; the
 tier spends plan limits faster) and `responses` (billed per token at the tier's

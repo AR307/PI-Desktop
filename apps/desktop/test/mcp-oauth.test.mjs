@@ -990,6 +990,29 @@ test("McpOAuthManager: onAuthorized receives the server record", async (t) => {
   assert.equal(authorized.record, record);
 });
 
+test("MCP settings never report a successful login when tool discovery still needs auth", async (t) => {
+  const { mockCreateServer, simulateCallback } = createMockServerFactory();
+  const events = [];
+  let opened;
+  const manager = new McpOAuthManager({
+    call: fakeHost().call,
+    fetchImpl: createMockFetch().mockFetch,
+    createServer: mockCreateServer,
+    openExternal: async (url) => { opened = url; },
+    emit: (event) => events.push(event),
+    onAuthorized: async (serverId) => ({
+      serverId, state: "failed", authRequired: true, toolCount: 0, updatedAt: Date.now(),
+    }),
+  });
+  t.after(() => manager.disposeAll());
+  await manager.start("fixture", "https://notion.test/mcp");
+  await waitUntil(() => opened);
+  const state = new URL(opened).searchParams.get("state");
+  await simulateCallback("/callback?code=valid-code&state=" + encodeURIComponent(state));
+  await waitUntil(() => events.some(e => e.kind === "done" || e.kind === "error"));
+  assert.equal(events.at(-1).kind, "error");
+});
+
 test("McpOAuthManager: a server without DCR fails loudly instead of opening a dead client_id (#1782)", async (t) => {
   const host = fakeHost();
   const { mockFetch } = createMockFetch({ withoutRegistration: true });

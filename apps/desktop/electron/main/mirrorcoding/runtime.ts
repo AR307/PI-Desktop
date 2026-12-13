@@ -61,11 +61,8 @@ export function createMirrorCodingRuntime(deps: Dependencies) {
     if (!provider?.enabled || !provider.mirrorCoding) {
       throw new Error("model_or_group_unavailable");
     }
-    const providers = await host().call<{ providers: ProviderPublic[] }>("providers.list", { includeDisabled: false });
-    const accountProvider = provider.mirrorCoding.scope === "account"
-      ? provider
-      : providers.providers.find((candidate) => candidate.mirrorCoding?.scope === "account" && candidate.mirrorCoding.accountId === provider.mirrorCoding?.accountId);
-    const model = accountProvider?.models.find((entry) => entry.id === modelId) ?? provider.models.find((entry) => entry.id === modelId);
+    // Host projects account preferences and this group's published capabilities together.
+    const model = provider.models.find((entry) => entry.id === modelId);
     if (!model) throw new Error("model_or_group_unavailable");
     const groupId = provider.mirrorCoding.scope === "account"
       ? model.mirrorCodingGroupId

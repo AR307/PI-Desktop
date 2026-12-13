@@ -144,7 +144,8 @@ export function createProviderCatalogRuntime({
       return {
         ...binding,
         contextWindow: limits.binding.contextWindow ?? limits.catalogConfig.contextWindow,
-        maxTokens: limits.binding.maxTokens ?? limits.catalogConfig.maxTokens,
+        // MirrorCoding's catalog is resolved per group by the host, not models.dev.
+        maxTokens: provider.mirrorCoding ? binding.maxTokens : limits.binding.maxTokens ?? limits.catalogConfig.maxTokens,
         maxTokensSource: binding.maxTokensSource ?? "user" as const,
       };
     });

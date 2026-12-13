@@ -55,7 +55,7 @@ import {
   IconTerminal,
   IconTrash,
 } from "../icons";
-import { TooltipButton, cx } from "../ui";
+import { Button, TooltipButton, cx } from "../ui";
 
 const GLOBAL_MCP_PATH = "~/.agents/servers";
 
@@ -165,6 +165,7 @@ export function AgentMcpPage() {
   const [saving, setSaving] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [authorizingId, setAuthorizingId] = useState<string | null>(null);
+  const [authLink, setAuthLink] = useState<{ url: string; loginId: string } | null>(null);
   const pendingOAuthRef = useRef<{ unsubscribe: () => void } | null>(null);
 
   useEffect(() => {
@@ -191,27 +192,26 @@ export function AgentMcpPage() {
     }));
   };
 
-  /** All is a visibility filter; a selected project owns new definitions. */
+  // Keep the existing target for imports and market installations.
   const targetLevel: AgentCapabilityLevel = filter === "project" || (filter === "all" && selectedProjectPath)
     ? "project"
     : "global";
 
   const openCreate = () => {
-    if (targetLevel === "project" && !selectedProjectPath) {
+    const projectPath = selectedProjectPath ?? undefined;
+    if (filter === "project" && !projectPath) {
       showToast(t("settings.selectProjectFirst"), { variant: "error" });
       return;
     }
+    const level = filter === "project" ? "project" : "global";
     setEditor({
       draft: {
         ...emptyMcpDraft(),
-        scope:
-          targetLevel === "global"
-            ? GLOBAL_SCOPE
-            : { mode: "projects", projects: [selectedProjectPath!] },
+        scope: level === "project" && projectPath ? { mode: "projects", projects: [projectPath] } : GLOBAL_SCOPE,
       },
       editing: null,
-      level: targetLevel,
-      ...(targetLevel === "project" && selectedProjectPath ? { projectPath: selectedProjectPath } : {}),
+      level,
+      projectPath,
     });
   };
 
@@ -244,6 +244,7 @@ export function AgentMcpPage() {
         return;
       }
       await api.upsertMcpServer(draftToInput(editor.draft, { level: editor.level, projectPath }));
+      if (!editor.editing && filter !== "all") setFilter(editor.level);
       await load();
       showToast(
         t(editor.editing ? "settings.mcpSaved" : "settings.mcpAdded", {
@@ -347,7 +348,7 @@ export function AgentMcpPage() {
 
   const authorizeServer = async (server: McpServerRecord, level: AgentCapabilityLevel) => {
     if (authorizingId || pendingOAuthRef.current) return;
-    setAuthorizingId(server.id);
+    setAuthorizingId(rowKey(level, server.id));
     let activeLoginId: string | null = null;
     let unsubscribed = false;
     let unsubscribe = () => {};
@@ -364,13 +365,17 @@ export function AgentMcpPage() {
     const cleanup = () => {
       finish();
       setAuthorizingId(null);
+      setAuthLink(null);
     };
 
     unsubscribe = api.onMcpOAuth((event) => {
       if (activeLoginId && event.loginId !== activeLoginId) return;
       if (event.serverId !== server.id) return;
 
-      if (event.kind === "done") {
+      if (event.kind === "authUrl") {
+        setAuthLink({ url: event.url, loginId: event.loginId });
+        if (!event.opened) showToast(t("settings.vendorBrowserFailed"), { variant: "error" });
+      } else if (event.kind === "done") {
         // Keep the over-cap flag from the last session assembly (#2734).
         setStatuses((current) => [
           ...current.filter((status) => status.serverId !== server.id),
@@ -521,7 +526,7 @@ export function AgentMcpPage() {
     const status = statusFor(statuses, server, shadowed);
     const busy = rowBusy.isBusy(key);
     const testing = testingId === server.id;
-    const authorizing = authorizingId === server.id;
+    const authorizing = authorizingId === key;
     const isArmed = armed === key;
     const isHttp = server.transport === "http";
     const hasAuthHeader = Boolean(
@@ -552,7 +557,7 @@ export function AgentMcpPage() {
                 ? t("extensions.mcp.reauthorize")
                 : t("extensions.mcp.authorize"),
               icon: <IconKey size={14} />,
-              disabled: testing || authorizing,
+              disabled: testing || !!authorizingId,
               onSelect: () => {
                 setMenuFor(null);
                 void authorizeServer(server, level);
@@ -655,7 +660,9 @@ export function AgentMcpPage() {
                 {t("settings.mcpSkippedOverCap")}
               </span>
             ) : null}
-            {needsAuth ? (
+            {authorizing ? (
+              <span className="agent-capability-badge" role="status">{t("extensions.mcp.authorizing")}</span>
+            ) : needsAuth ? (
               <span className="agent-capability-badge is-status is-failed">
                 {t("extensions.mcp.authRequired")}
               </span>
@@ -669,17 +676,28 @@ export function AgentMcpPage() {
         description={server.description || t("settings.noCapabilityDescription")}
         actions={
           <>
-            {needsAuth ? (
-              <TooltipButton
-                type="button"
-                className="settings-icon-button is-action-highlight"
-                ariaLabel={t("extensions.mcp.authorize")}
-                tooltip={authorizing ? t("extensions.mcp.authorizing") : t("extensions.mcp.authorize")}
-                disabled={busy || authorizing}
+            {authorizing && authLink ? (
+              <>
+                <a className="oauth-link" href={authLink.url} target="_blank" rel="noreferrer">
+                  {t("settings.vendorOpenAgain")}
+                </a>
+                <Button size="sm" variant="ghost" onClick={() => {
+                  void api.cancelMcpOAuth({ loginId: authLink.loginId }).catch((error) =>
+                    showToast(String(error), { variant: "error" }),
+                  );
+                }}>
+                  {t("common.cancel")}
+                </Button>
+              </>
+            ) : needsAuth ? (
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={busy || !!authorizingId}
                 onClick={() => void authorizeServer(server, level)}
               >
-                <IconKey size={15} />
-              </TooltipButton>
+                {t("extensions.mcp.authorize")}
+              </Button>
             ) : null}
             <TooltipButton
               type="button"
@@ -719,7 +737,7 @@ export function AgentMcpPage() {
     <CapabilityButton
       variant="primary"
       title={
-        targetLevel === "project"
+        filter === "project"
           ? t("settings.capabilityCreateInProject")
           : t("settings.capabilityCreateInGlobal")
       }
@@ -882,7 +900,12 @@ export function AgentMcpPage() {
           projects={[]}
           currentProjectPath={editor.projectPath ?? selectedProjectPath}
           managementLevel={editor.level}
-          managementProjectName={projectName}
+          onLevelChange={!editor.editing && editor.projectPath && !saving ? (level) => {
+            const scope = level === "global" ? GLOBAL_SCOPE : { mode: "projects" as const, projects: [editor.projectPath!] };
+            setEditor({ ...editor, level, draft: { ...editor.draft, scope } });
+          } : undefined}
+          managementProjectName={editor.projectPath && editor.projectPath !== selectedProjectPath
+            ? projectDisplayName(editor.projectPath) : projectName}
           onClose={() => {
             if (!saving && !testingId) setEditor(null);
           }}

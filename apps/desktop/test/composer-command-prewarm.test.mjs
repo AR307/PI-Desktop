@@ -46,6 +46,22 @@ async function withCommandSource(replacement, body) {
 
 test.afterEach(() => resetComposerCommandCache());
 
+test("MCP changes retire a pending prewarm before a new or existing chat reads tools", async () => {
+  const pending = Promise.withResolvers();
+  const updated = [...COMMANDS, { kind: "mcp", name: "fixture", mcpServerId: "fixture" }];
+  await withCommandSource(() => pending.promise, async () => {
+    const old = fetchComposerCommands("open-project");
+    resetComposerCommandCache();
+    pending.resolve({ commands: COMMANDS });
+    await old;
+    assert.equal(readComposerCommandsCache("open-project"), null);
+    await withCommandSource(async () => ({ commands: updated }), async () => {
+      assert.deepEqual(await fetchComposerCommands("open-project"), updated);
+      assert.deepEqual(readComposerCommandsCache("open-project"), updated);
+    });
+  });
+});
+
 test("the pre-warm seeds the cache before the user types a slash", async () => {
   await withCommandSource(
     async () => ({ commands: COMMANDS }),

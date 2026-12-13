@@ -34,6 +34,14 @@ const completions = {
   id: "completions", name: "Gateway", enabled: true, hasSecret: true, authKind: "api_key", apiStyle: "chat_completions",
   models: [{ id: "chat", fastModeAllowed: true }],
 };
+const mirror = {
+  id: "mirror", authKind: "mirrorcoding", enabled: true, apiStyle: "responses",
+  models: [{ id: "chat", mirrorCodingGroupId: "group", fastModeAllowed: true }],
+  mirrorCoding: {
+    scope: "group", groupId: "group", routes: { chat: "openai" },
+    modelCapabilities: { chat: { modes: ["text"], fast: { enabled: true, supportedEndpointTypes: ["openai"] } } },
+  },
+};
 const session = (provider, modelId, extra = {}) => ({
   id: "s1", title: "Task", messageCount: 0, mode: "agent", thinkingLevel: "medium", permissionMode: "inherit",
   providerId: provider.id, modelId, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", ...extra,
@@ -87,6 +95,42 @@ test("/fast on a per-token Responses model warns about the price", async (t) => 
   await runPaletteCommand("builtin.session.fast");
   assert.equal(configures[0].fastMode, true);
   assert.equal(toasts[0].message, en.chat.fastModeOnUsage);
+});
+
+test("/fast uses the MirrorCoding session switch, including when switching off after a grant is lost", async (t) => {
+  const { configures, toasts } = setup(t, {
+    providers: [mirror], sessions: [session(mirror, "chat")], activeSessionId: "s1",
+  });
+  await runPaletteCommand("builtin.session.fast");
+  assert.equal(configures[0].fast, true);
+  assert.equal(configures[0].fastMode, undefined);
+  assert.equal(toasts[0].message, en.mirrorCoding.fastRequested);
+
+  const unsupported = { ...mirror, mirrorCoding: { ...mirror.mirrorCoding, routes: { chat: "openai-response" } } };
+  useAppStore.setState({ providers: [unsupported] });
+  await runPaletteCommand("builtin.session.fast");
+  assert.equal(configures[1].fast, false);
+  assert.equal(toasts[1].message, en.chat.fastModeOff);
+  await runPaletteCommand("builtin.session.fast");
+  assert.equal(configures.length, 2);
+  assert.equal(toasts[2].message, en.mirrorCoding.fastUnavailable);
+});
+
+test("/fast needs the MirrorCoding model opt-in and keeps the chosen group on a draft", async (t) => {
+  const { toasts, creates, configures } = setup(t, {
+    providers: [{ ...mirror, models: [{ id: "chat", mirrorCodingGroupId: "group" }] }],
+    draftConfiguration: { mode: "agent", providerId: mirror.id, modelId: "chat", thinkingLevel: "high" },
+  });
+  await runPaletteCommand("builtin.session.fast");
+  assert.equal(toasts[0].message, en.chat.fastModeNotAllowed);
+  useAppStore.setState({ providers: [mirror] });
+  await runPaletteCommand("builtin.session.fast");
+  await materializeDraftSession();
+  assert.equal(creates[0].providerId, mirror.id);
+  assert.equal(configures[0].fast, true);
+  assert.equal(useAppStore.getState().sessions[0].fast, true);
+  assert.equal(creates[0].fastMode, undefined);
+  assert.equal(sessionFastModeActive(mirror, "chat", { fastMode: true }), false);
 });
 
 test("/fast refuses a model the user has not allowed, and a wire without the tier", async (t) => {

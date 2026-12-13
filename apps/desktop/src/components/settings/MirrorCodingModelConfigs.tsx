@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ModelInfo, ModelBinding, ProviderPublic } from "@pi-desktop/shared";
+import {
+  mirrorCodingFastAvailable,
+  type ModelInfo, type ModelBinding, type ProviderPublic,
+} from "@pi-desktop/shared";
 import { Button } from "../ui";
 import { api } from "../../lib/api";
 import { useAppStore } from "../../stores/app-store";
@@ -33,12 +36,6 @@ function modelInfoFromBinding(providerId: string, binding: ModelBinding): ModelI
   };
 }
 
-function groupsForModel(provider: ProviderPublic, modelId: string) {
-  return (provider.mirrorCoding?.groups ?? []).filter((group) =>
-    Boolean(group.routes[modelId] || group.imageRoutes?.[modelId] || group.imageModels?.[modelId]),
-  );
-}
-
 export function MirrorCodingModelConfigs({ providers }: { providers: ProviderPublic[] }) {
   const { t } = useTranslation();
   const refreshProviders = useAppStore((state) => state.refreshProviders);
@@ -61,7 +58,23 @@ export function MirrorCodingModelConfigs({ providers }: { providers: ProviderPub
       : [],
     ...(accountProvider ? { source: "remote" as const } : {}),
   }), [accountProvider]);
-  const selection = useModelSelection(discovery, models, setModels);
+  const metadata = accountProvider?.mirrorCoding;
+  const groupSelection = useMemo(() => (binding: ModelBinding) => {
+    const groups = (metadata?.groups ?? []).filter((group) =>
+      group.routes[binding.id] || group.imageRoutes?.[binding.id] || group.imageModels?.[binding.id],
+    );
+    const groupId = binding.mirrorCodingGroupId ?? groups[0]?.id;
+    const group = groups.find(item => item.id === groupId);
+    return { groups, groupId, endpoint: group?.routes[binding.id], capabilities: group?.modelCapabilities?.[binding.id]?.capabilities };
+  }, [metadata]);
+  const effectiveModels = useMemo(() => models.map((binding): ModelBinding => {
+    const { groupId, capabilities } = groupSelection(binding);
+    return {
+      ...binding, mirrorCodingGroupId: groupId,
+      ...(capabilities && { ...capabilities, maxTokensSource: "catalog" }),
+    };
+  }), [models, groupSelection]);
+  const selection = useModelSelection(discovery, effectiveModels, setModels);
 
   const save = async () => {
     if (!accountProvider) return;
@@ -80,21 +93,19 @@ export function MirrorCodingModelConfigs({ providers }: { providers: ProviderPub
     }
   };
 
-  const renderBindingExtra = (
+  const groupOptions = (
     binding: ModelBinding,
     updateBinding: (id: string, update: Partial<ModelBinding>) => void,
     busy: boolean,
   ) => {
-    if (!accountProvider) return null;
-    const groups = groupsForModel(accountProvider, binding.id);
-    if (groups.length === 0) return null;
-    return (
+    const { groups, groupId, endpoint, capabilities } = groupSelection(binding);
+    const selector = groups.length > 0 && groupId ? (
       <div className="mirrorcoding-binding-group">
         <span className="provider-chosen-field-label">{t("mirrorCoding.chooseGroup")}</span>
         <SettingsMenuSelect
           fullWidth
           label={t("mirrorCoding.chooseGroup")}
-          value={binding.mirrorCodingGroupId ?? groups[0]!.id}
+          value={groupId}
           disabled={busy}
           options={groups.map((group) => ({
             id: group.id,
@@ -105,7 +116,13 @@ export function MirrorCodingModelConfigs({ providers }: { providers: ProviderPub
           onChange={(id) => updateBinding(binding.id, { mirrorCodingGroupId: id })}
         />
       </div>
-    );
+    ) : null;
+    return {
+      selector,
+      managed: !!capabilities,
+      nativeWebSearch: capabilities?.nativeWebSearch ?? (endpoint === "openai-response" || endpoint === "anthropic" || endpoint === "gemini"),
+      fast: mirrorCodingFastAvailable(metadata, binding.id, groupId),
+    };
   };
 
   return (
@@ -124,7 +141,7 @@ export function MirrorCodingModelConfigs({ providers }: { providers: ProviderPub
             selection={selection}
             listTitle={t("settings.serviceModels")}
             busy={saving}
-            renderBindingExtra={renderBindingExtra}
+            groupOptions={groupOptions}
             allowCustomModels={false}
           />
         ) : (

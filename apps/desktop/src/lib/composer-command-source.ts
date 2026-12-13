@@ -80,7 +80,7 @@ export function fetchComposerCommands(key: string, mode = ""): Promise<ComposerC
     .then((res) => {
       // A read that started later owns the cache: a late answer for a previous
       // workspace or mode must not re-cold the current one.
-      if (!cache || cacheWriteSeq === seq) {
+      if (cacheWriteSeq === seq) {
         cache = { key, mode, at: Date.now(), commands: res.commands };
       }
       return res.commands;
@@ -121,9 +121,9 @@ export function prewarmComposerCommands(key: string, mode = ""): () => void {
   };
 }
 
-/** Test seam: forget the TTL window, any tracked read and the write order. */
+/** A read started before an MCP change must not repopulate the cache. */
 export function resetComposerCommandCache(): void {
   cache = null;
   inFlight = null;
-  cacheWriteSeq = 0;
+  cacheWriteSeq++;
 }

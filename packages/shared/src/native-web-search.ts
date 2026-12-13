@@ -4,7 +4,7 @@ import { nativeWebSearchTransport } from "./native-web-search-transport.js";
  * Evaluation helpers for the provider-hosted web search tool.
  *
  * - `nativeWebSearchSupportedOn` gates the settings checkbox. It accepts
- *   stored apiStyle (`responses`, `openai_codex_responses`, `anthropic_messages`)
+ *   stored apiStyle (`responses`, `openai_codex_responses`, `anthropic_messages`, `google_generative_ai`)
  *   and resolved wire APIs (`openai-responses`, `openai-codex-responses`,
  *   `azure-openai-responses`, `anthropic-messages`).
  * - `resolveNativeWebSearch` is the runtime decision: capable wire AND the
@@ -19,6 +19,7 @@ import { nativeWebSearchTransport } from "./native-web-search-transport.js";
  */
 
 export const NATIVE_WEB_SEARCH_WIRE_APIS = new Set([
+  "google-generative-ai",
   "anthropic-messages",
   "openai-responses",
   "azure-openai-responses",
@@ -51,10 +52,12 @@ export function resolveNativeWebSearch(input: {
 export function nativeWebSearchToolFor(
   wireApi: string,
 ):
+  | { googleSearch: Record<string, never> }
   | { type: "web_search_20250305"; name: "web_search" }
   | { type: "web_search" }
   | undefined {
   const wire = wireApi.trim().toLowerCase();
+  if (wire === "google-generative-ai") return { googleSearch: {} };
   if (wire === "anthropic-messages") return { ...ANTHROPIC_WEB_SEARCH_TOOL };
   if (
     wire === "openai-responses" ||
@@ -136,6 +139,8 @@ export function hostedSearchFromMessage(input: {
  * unknown shapes are ignored, never thrown.
  *
  * Round pairing:
+ * - google-generative-ai attaches grounded queries and sources to a
+ *   `google_search` block, separately from signed parts used for replay.
  * - anthropic-messages emits a `server_tool_use` block (query) followed by a
  *   `web_search_tool_result` block (sources); both carry the same blockId.
  * - openai-responses emits one `web_search_call` block per call; status and
@@ -224,7 +229,7 @@ export function hostedSearchFromBlocks(input: {
       continue;
     }
 
-    if (block.phase === "web_search_call") {
+    if (block.phase === "google_search" || block.phase === "web_search_call") {
       const round = roundFor(block.blockId, `anon-${index}`, true);
       if (!round) continue;
       const status = typeof block.status === "string" ? block.status : wireStatus(wire);

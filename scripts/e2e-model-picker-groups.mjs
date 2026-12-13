@@ -76,8 +76,9 @@ try {
     await writeFile(path.join(scratch,width+"-"+locale+"-"+theme+".png"),image.toPNG());
     visuals.push({width,locale,theme,bounds});
   }
-  await writeFile(path.join(scratch,"result.json"),JSON.stringify({result,visuals},null,2));
-  console.log("MODEL_PICKER_GROUPS "+JSON.stringify({result,visuals}));
+  const settings=await window.webContents.executeJavaScript("modelSettingsProbe()");
+  await writeFile(path.join(scratch,"result.json"),JSON.stringify({result,visuals,settings},null,2));
+  console.log("MODEL_PICKER_GROUPS "+JSON.stringify({result,visuals,settings}));
   server.close();app.quit();
 }catch(error){console.error(error?.stack ?? String(error));server.close();app.exit(1);}
 })().catch(error => { console.error(error); process.exit(1); });

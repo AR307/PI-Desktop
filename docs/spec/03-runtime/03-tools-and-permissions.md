@@ -182,6 +182,13 @@ timeout, and returns only structured answers and reported usage. Plan and Goal
 never receive the tool. The settings disclosure warns users not to pass secrets
 or personal information.
 
+MCP changes invalidate the composer command list immediately, including
+pending reads. An open slash menu refreshes in place. Settings offers an
+OAuth browser link and cancellation while waiting. Login completes after
+tool discovery succeeds against the selected record. Existing sessions
+receive the current tool catalog on their next turn. In-flight turns keep
+their existing tool list.
+
 An explicit composer MCP selection carries exact server IDs to the runtime.
 The current host-supplied catalog associates each MCP tool with its server ID;
 selection activates all mode-allowed tools for that server before the request,

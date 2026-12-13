@@ -26,7 +26,8 @@ current sessions and are projected with the account model settings.
 
 Electron resolves a request as follows:
 
-1. Read model settings from the account-scoped row when available.
+1. Read the requested Provider's projected chat binding. Replacing a group
+   binding with the account row would apply the wrong route's capabilities.
 2. Resolve the group from the session's group Provider or the binding's
    `mirrorCodingGroupId`.
 3. Bind the selected model and group to the main-process loopback relay.
@@ -37,8 +38,9 @@ vendor-account Providers keep their existing storage and request paths.
 
 ## Consequences
 
-- Model settings are edited once per account model and apply to every selected
-  group route.
+- Account preferences apply to each group. When published, the group's output
+  limit, thinking ladder, input modalities and native search take precedence
+  on that route, even when another group exposes the same model ID.
 - Group changes remain explicit and survive catalog refresh. An unavailable
   saved group is not replaced; the user must select a valid group.
 - Historical sessions retain their group Provider identity and do not silently

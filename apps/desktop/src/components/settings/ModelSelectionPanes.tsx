@@ -8,7 +8,7 @@
  * guarantee lives here once instead of in a convention two files had to
  * remember.
  */
-import { useEffect, useMemo, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useMemo, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import {
   bindingForCustomModel,
@@ -28,7 +28,7 @@ import {
 import { api } from "../../lib/api";
 import { Badge, Button, Field, HelpIcon, Input, TooltipButton, cx } from "../ui";
 import { IconClose, IconGripVertical, IconPlus, IconRefresh, IconSearch } from "../icons";
-import { ModelAdvancedSettings } from "./ModelAdvancedSettings";
+import { ModelAdvancedSettings, type ModelAdvancedSettingsProps } from "./ModelAdvancedSettings";
 import { filterChosenModels, hidesAddedBinding } from "./model-chosen-filter";
 import {
   applyCustomModelLookup,
@@ -219,12 +219,12 @@ export type ModelSelectionPanesProps = {
    * limits; absent fields only widen the catalog search.
    */
   lookupContext?: CustomModelLookupContext;
-  /** Optional provider-specific controls rendered inside the native advanced row. */
-  renderBindingExtra?: (
+  /** A model-specific route can differ from the provider-wide transport. */
+  groupOptions?: (
     binding: ModelBinding,
     updateBinding: (id: string, update: Partial<ModelBinding>) => void,
     busy: boolean,
-  ) => ReactNode;
+  ) => ModelAdvancedSettingsProps["group"];
   /** Managed catalogs do not permit hand-typed models outside their directory. */
   allowCustomModels?: boolean;
   /** Attached to the hand-typed id field, so a caller can focus it. */
@@ -248,7 +248,7 @@ export function ModelSelectionPanes({
   imageModelIds,
   lookupContext,
   onImageModelChange,
-  renderBindingExtra,
+  groupOptions,
   allowCustomModels = true,
   customModelInputRef,
   autoPicked = false,
@@ -712,7 +712,7 @@ export function ModelSelectionPanes({
                     nativeWebSearchWireCapable={nativeWebSearchWireCapable}
                     fastModeBilling={fastModeBilling}
                     fastModeHint={fastModeHint}
-                    extra={renderBindingExtra?.(binding, updateBinding, busy)}
+                    group={groupOptions?.(binding, updateBinding, busy)}
                     updateBinding={updateBinding}
                   />
                 </li>

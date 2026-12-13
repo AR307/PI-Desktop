@@ -1,3 +1,43 @@
+## 2026-12-13 - Desktop 0.25.0-beta.3.mc.2
+
+- Prepare Windows x64 and macOS arm64/x64 builds with MCP setup and
+  conversation refresh, group-managed model capabilities, native search
+  and group-aware Fast settings.
+- Check the full editable thinking ladder and the group-managed read-only
+  subset in the Electron model settings flow.
+
+## 2026-12-13 - MCP setup and chat refresh
+
+- Add MCP lets users select Global or Project before saving. All defaults
+  to Global for manual creation.
+- Keep the browser link and cancellation available during login. Confirm
+  discovery against the saved owner before reporting success.
+- Refresh open command menus when MCP changes and retire stale reads.
+  Verify a previously active chat can use the new tools on its next turn.
+
+## 2026-12-13 - Group-managed MirrorCoding chat capabilities
+
+- Use the published output cap, thinking levels, image/PDF input and native
+  search per group. Keep context and AI scheduling on the account binding.
+- Render managed values in the existing model picker and use the active
+  group's projection at launch, including after a catalog refresh.
+
+## 2026-12-13 - Gemini native search and checkbox visibility
+
+- Enable Gemini Developer API search per model, preserving function tools,
+  grounded links and same-model follow-ups. Update the pi-ai patch and lock.
+- Use the existing theme background for the checkbox mark. Verify Claude
+  and Gemini selection in the Electron model settings panel.
+
+## 2026-12-13 - MirrorCoding model search and Fast
+
+- Resolve native web search and Fast from each model's selected group in
+  Advanced settings. Save the displayed group for unassigned models.
+- Route an allowed `/fast` command to the same per-session request as the
+  MirrorCoding picker. Saving model settings never enables a session tier.
+- Cover live group switches, save and reopen in isolated Electron, plus
+  draft and active-session commands and removal of a Fast grant.
+
 ## 2026-12-10 - Model group selection and compact observations
 
 - Reopen MirrorCoding at the selected model's groups; keep reasoning, Ultra,
