@@ -40,7 +40,7 @@ type FastModeHintKey =
 export type ModelAdvancedSettingsProps = {
   id: string;
   hidden: boolean;
-  extra?: ReactNode;
+  group?: { selector: ReactNode; nativeWebSearch: boolean; fast: boolean };
   binding: ModelBinding;
   /** Published record, the baseline the capability checkboxes follow. */
   info?: ModelInfo;
@@ -60,7 +60,7 @@ export type ModelAdvancedSettingsProps = {
 export function ModelAdvancedSettings({
   id,
   hidden,
-  extra,
+  group,
   binding,
   info,
   publishedLevels,
@@ -84,8 +84,11 @@ export function ModelAdvancedSettings({
   const publishedDocuments = info ? modelMatchesFilter(info, "pdf") : false;
   const showReasoningEffort =
     !apiStyle || apiStyle === "chat_completions" || apiStyle === "opencode_go";
+  const searchAvailable = group?.nativeWebSearch ?? nativeWebSearchWireCapable;
+  const fastModeAvailable = group?.fast ?? !!fastModeBilling;
+  const fastHint = group ? (group.fast ? "mirrorCoding.fastHint" : "mirrorCoding.fastUnavailable") : fastModeHint;
   const nativeWebSearchHint = t(
-    nativeWebSearchWireCapable
+    searchAvailable
       ? "settings.nativeWebSearchHint"
       : "settings.nativeWebSearchUnsupported",
   );
@@ -262,7 +265,7 @@ export function ModelAdvancedSettings({
             </div>
           ) : null}
         </div>
-        {extra}
+        {group?.selector}
       </section>
 
       <section className="provider-advanced-section provider-chosen-capabilities">
@@ -304,8 +307,8 @@ export function ModelAdvancedSettings({
           <span className="provider-chosen-capability-item">
             <Checkbox
               className="provider-chosen-capability"
-              checked={binding.nativeWebSearch === true}
-              disabled={!nativeWebSearchWireCapable}
+              checked={group?.nativeWebSearch !== false && binding.nativeWebSearch === true}
+              disabled={!searchAvailable}
               onChange={(event) =>
                 updateBinding(binding.id, {
                   nativeWebSearch: event.target.checked || undefined,
@@ -318,8 +321,8 @@ export function ModelAdvancedSettings({
           <span className="provider-chosen-capability-item">
             <Checkbox
               className="provider-chosen-capability"
-              checked={binding.fastModeAllowed === true}
-              disabled={!fastModeBilling}
+              checked={group?.fast !== false && binding.fastModeAllowed === true}
+              disabled={!fastModeAvailable}
               onChange={(event) =>
                 updateBinding(binding.id, {
                   fastModeAllowed: event.target.checked || undefined,
@@ -327,7 +330,7 @@ export function ModelAdvancedSettings({
               }
               label={t("settings.fastModeAllowed")}
             />
-            <HelpIcon label={t(fastModeHint)} />
+            <HelpIcon label={t(fastHint)} />
           </span>
           <span className="provider-chosen-capability-item">
             <Checkbox

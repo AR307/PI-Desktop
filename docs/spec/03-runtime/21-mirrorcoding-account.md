@@ -126,7 +126,21 @@ time cover the last hour; 60 chronological minute samples form the compact
 availability strip. The client neither probes models nor changes catalog,
 session, account or billing state.
 
+## Advanced model settings
+
+Each row follows its own selected group immediately. An unassigned model
+saves the first group shown; an unavailable saved group requires reselection.
+Native web search is selectable on `openai-response` and `anthropic` chat
+routes. Switching to an unsupported route shows the option off without
+discarding the model preference. The actual request wire gates tool inclusion.
+
 ## Fast requests
+
+The Advanced Fast checkbox permits `/fast` for the model only on declared
+Fast routes. The command uses the same session `fast` field as the manual
+picker, never OpenAI priority. The picker remains independent of command
+opt-in. Saving settings does not request Fast. A request can still be turned
+off after its grant is withdrawn.
 
 Fast is a per-session next-turn preference, off for new sessions. Rust stores
 it alongside existing settings, atomically with provider/model updates. Main

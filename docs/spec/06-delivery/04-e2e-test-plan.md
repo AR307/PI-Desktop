@@ -616,6 +616,17 @@ reconnect while desktop remains running restores actionable pending plans.
 
 ## MirrorCoding local acceptance
 
+### Model settings by group
+
+Run `node scripts/e2e-model-picker-groups.mjs` with the isolated Electron
+profile. In Advanced, switch a model between Responses, Messages and Chat
+Completions and compare search and Fast against the selected route. Check
+Gemini, image-only and expired selections alongside it. Save and reopen
+through the provider API fixture. Verify the displayed default group and
+both preferences survive, while the session stays on its original tier.
+Run `apps/desktop/test/fast-mode-command.test.mjs` for draft and active
+session commands, including turning Fast off after grant removal.
+
 ### Gemini relay binding regression
 
 Run `node --test apps/desktop/test/mirrorcoding-gemini-session.test.mjs`.

@@ -3,13 +3,16 @@ import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { en, zhCN } from "@pi-desktop/i18n";
-import type { ProviderPublic } from "@pi-desktop/shared";
+import type { MirrorCodingEndpoint, MirrorCodingGroupRoute, ProviderPublic } from "@pi-desktop/shared";
+import { MirrorCodingModelConfigs } from "../../apps/desktop/src/components/settings/MirrorCodingModelConfigs";
+import { api } from "../../apps/desktop/src/lib/api";
 import { useAppStore } from "../../apps/desktop/src/stores/app-store";
 import { useMirrorCoding } from "../../apps/desktop/src/features/account/state";
 import { useComposerModelMenu } from "../../apps/desktop/src/features/chat/composer/hooks/useComposerModelMenu";
 import { ComposerModelPicker } from "../../apps/desktop/src/features/chat/composer/ComposerModelPicker";
 
 const i18n = createInstance();
+const root = createRoot(document.getElementById("root")!);
 const models = ["model-a", "model-b"].map(id => ({ id, contextWindow: 128000, maxTokens: 8192, thinkingLevels: ["low", "high", "xhigh"] as const, defaultThinkingLevel: "high" as const }));
 const providers: ProviderPublic[] = ["alpha", "beta", "empty"].map((id) => ({
   id, name: id, vendorKey: "mirrorcoding", type: "openai_compatible", protocol: "openai_compatible", enabled: true,
@@ -63,7 +66,7 @@ const draft = () => useAppStore.getState().draftConfiguration!;
 
 globalThis.pickerProbe = async () => {
   await i18n.init({ lng: "zh-CN", resources: { en: { translation: en }, "zh-CN": { translation: zhCN } } });
-  createRoot(document.getElementById("root")!).render(<I18nextProvider i18n={i18n}><Fixture /></I18nextProvider>);
+  root.render(<I18nextProvider i18n={i18n}><Fixture /></I18nextProvider>);
   await until(() => Boolean(document.querySelector(".composer-model-thinking-chip")), "mount");
   click(".composer-model-thinking-chip");
   await until(() => group() && document.body.textContent!.includes("67.2%"), "current model group page and metrics");
@@ -142,4 +145,83 @@ globalThis.pickerVisual = async (locale: string, theme: string) => {
   assert(getComputedStyle(document.querySelector(".composer-thinking-tick.active")!).color === foreground, "selected reasoning follows theme foreground");
   assert(getComputedStyle(document.querySelector(".composer-fast-setting .composer-menu-entry")!).color === foreground, "Fast label follows theme foreground");
   return { left: box.left, top: box.top, width: box.width, height: box.height };
+};
+
+globalThis.modelSettingsProbe = async () => {
+  await i18n.changeLanguage("zh-CN");
+  const route = (id: string, endpoint: MirrorCodingEndpoint, fast = false): MirrorCodingGroupRoute => ({
+    id, name: id, description: "", ratio: 1, dynamicBilling: false,
+    routes: { "model-a": endpoint, "model-b": "gemini", stale: "openai-response" },
+    modelCapabilities: {
+      "model-a": { modes: ["text"], fast: { enabled: fast, supportedEndpointTypes: [endpoint] } },
+      "model-b": { modes: ["text"] },
+      stale: { modes: ["text"], fast: { enabled: true, supportedEndpointTypes: ["openai-response"] } },
+    },
+  });
+  const groups = [route("alpha", "openai-response", true), route("beta", "anthropic"),
+    route("chat", "openai", true), route("standard", "openai-response")];
+  groups[0].imageRoutes = { image: { generation: "image-generation" } };
+  const [first, second] = providers[0].models;
+  let account: ProviderPublic = {
+    ...providers[0], id: "account",
+    models: [{ ...first, mirrorCodingGroupId: undefined }, { ...second, mirrorCodingGroupId: undefined }, { ...first, id: "image" },
+      { ...first, id: "stale", mirrorCodingGroupId: "gone" }],
+    mirrorCoding: { ...providers[0].mirrorCoding!, scope: "account", groups },
+  };
+  const state = useAppStore.getState();
+  api.updateProvider = async input => {
+    assert(input.id === account.id && input.models, "save the account model bindings");
+    account = { ...account, models: structuredClone(input.models!) };
+    return { provider: account };
+  };
+  api.listProviders = async () => ({ providers: [account] });
+  api.listSessions = async () => ({ sessions: [] });
+  api.getSettings = async () => state.settings!;
+  api.getOnboarding = async () => state.onboarding!;
+  const open = async (key: string) => {
+    root.render(<I18nextProvider i18n={i18n}><MirrorCodingModelConfigs key={key} providers={[account]} /></I18nextProvider>);
+    await frame(); await frame();
+    click(".provider-chosen-advanced-toggle");
+    await until(() => !!document.querySelector(".mirrorcoding-binding-group"), "advanced model settings");
+  };
+  const inputs = (key: "settings.nativeWebSearch" | "settings.fastModeAllowed") =>
+    [...document.querySelectorAll<HTMLInputElement>(".provider-chosen-list input[type=checkbox]")]
+      .filter(input => input.closest("label")?.textContent?.trim() === i18n.t(key));
+  const search = () => inputs("settings.nativeWebSearch")[0];
+  const fast = () => inputs("settings.fastModeAllowed")[0];
+  const choose = async (id: string) => {
+    const trigger = ".mirrorcoding-binding-group .settings-menu-select-trigger";
+    click(trigger);
+    await until(() => !!document.querySelector(".settings-menu-select-option"), "group menu");
+    const option = [...document.querySelectorAll<HTMLButtonElement>(".settings-menu-select-option")]
+      .find(item => item.textContent?.startsWith(id + " "));
+    assert(option, "missing group " + id);
+    option!.click();
+    await until(() => document.querySelector(trigger)?.textContent?.startsWith(id + " ") === true, "selected " + id);
+  };
+  await open("initial");
+  assert(!search().disabled && !fast().disabled, "Responses group must enable search and declared Fast");
+  assert(!search().checked && !fast().checked, "both opt-ins default off");
+  for (const key of ["settings.nativeWebSearch", "settings.fastModeAllowed"] as const) {
+    const other = inputs(key).slice(1);
+    assert(other.length === 3 && other.every(input => input.disabled), "Gemini, image and missing routes stay disabled");
+  }
+  search().click(); fast().click();
+  await frame();
+  await choose("beta");
+  assert(search().checked && !search().disabled && fast().disabled && !fast().checked, "Anthropic search only");
+  await choose("chat");
+  assert(search().disabled && !search().checked && !fast().disabled && fast().checked, "Chat Completions Fast only");
+  await choose("standard");
+  assert(!search().disabled && search().checked && fast().disabled && !fast().checked, "no cross-group Fast grant");
+  await choose("alpha");
+  click(".mirrorcoding-model-config-actions button");
+  await until(() => useAppStore.getState().providers[0] === account, "save and refresh");
+  const saved = account.models[0];
+  assert(saved.id === first.id && saved.mirrorCodingGroupId === "alpha" && saved.nativeWebSearch && saved.fastModeAllowed, "saved opt-ins");
+  assert(account.models[1].mirrorCodingGroupId === "alpha" && account.models[3].mirrorCodingGroupId === "gone", "only default unassigned groups");
+  assert(!account.models[1].nativeWebSearch && !account.models[1].fastModeAllowed && !draft().fast, "no adjacent model or session edits");
+  await open("reopened");
+  assert(search().checked && fast().checked, "restored preferences");
+  return { search: search().checked, fastAllowed: fast().checked };
 };

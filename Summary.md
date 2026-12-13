@@ -1,3 +1,12 @@
+## 2026-12-13 - MirrorCoding model search and Fast
+
+- Resolve native web search and Fast from each model's selected group in
+  Advanced settings. Save the displayed group for unassigned models.
+- Route an allowed `/fast` command to the same per-session request as the
+  MirrorCoding picker. Saving model settings never enables a session tier.
+- Cover live group switches, save and reopen in isolated Electron, plus
+  draft and active-session commands and removal of a Fast grant.
+
 ## 2026-12-10 - Model group selection and compact observations
 
 - Reopen MirrorCoding at the selected model's groups; keep reasoning, Ultra,
