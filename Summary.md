@@ -3,6 +3,8 @@
 - Prepare Windows x64 and macOS arm64/x64 builds with MCP setup and
   conversation refresh, group-managed model capabilities, native search
   and group-aware Fast settings.
+- Check the full editable thinking ladder and the group-managed read-only
+  subset in the Electron model settings flow.
 
 ## 2026-12-13 - MCP setup and chat refresh
 

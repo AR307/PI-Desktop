@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { en, zhCN } from "@pi-desktop/i18n";
-import type { MirrorCodingEndpoint, MirrorCodingGroupRoute, ProviderPublic } from "@pi-desktop/shared";
+import { THINKING_LEVELS, type MirrorCodingEndpoint, type MirrorCodingGroupRoute, type ProviderPublic } from "@pi-desktop/shared";
 import { MirrorCodingModelConfigs } from "../../apps/desktop/src/components/settings/MirrorCodingModelConfigs";
 import { api } from "../../apps/desktop/src/lib/api";
 import { useAppStore } from "../../apps/desktop/src/stores/app-store";
@@ -199,7 +199,10 @@ globalThis.modelSettingsProbe = async () => {
     option!.click();
     await until(() => document.querySelector(trigger)?.textContent?.startsWith(id + " ") === true, "selected " + id);
   };
+  const current = () => document.querySelector(".provider-chosen-row")!;
+  const levels = () => [...current().querySelectorAll<HTMLButtonElement>(".provider-chosen-thinking-chips button")];
   await open("initial");
+  assert(levels().map(level => level.textContent).join() === THINKING_LEVELS.join() && levels().every(level => !level.disabled), "manual routes offer every thinking level");
   assert(!search().disabled && !fast().disabled, "Responses group must enable search and declared Fast");
   assert(!search().checked && !fast().checked, "both opt-ins default off");
   for (const key of ["settings.nativeWebSearch", "settings.fastModeAllowed"] as const) {
@@ -240,10 +243,8 @@ globalThis.modelSettingsProbe = async () => {
     supportsDocuments: false, nativeWebSearch: false,
   };
   await open("managed");
-  const current = () => document.querySelector(".provider-chosen-row")!;
   const limits = () => current().querySelectorAll<HTMLInputElement>(".provider-limit-input");
   const toggles = () => current().querySelectorAll<HTMLInputElement>(".provider-chosen-capability-rows input");
-  const levels = () => [...current().querySelectorAll<HTMLButtonElement>(".provider-chosen-thinking-chips button")];
   assert(!limits()[0].readOnly && limits()[1].readOnly && limits()[1].value === "64000", "only output is managed");
   assert(levels().map(level => level.textContent).join() === "low,high" && levels().every(level => level.disabled), "published levels");
   assert([toggles()[0], toggles()[1], search()].every(input => input.disabled && input.checked), "published features on");
