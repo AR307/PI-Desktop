@@ -1,3 +1,9 @@
+## 2026-12-13 - Desktop 0.25.0-beta.3.mc.2
+
+- Prepare Windows x64 and macOS arm64/x64 builds with MCP setup and
+  conversation refresh, group-managed model capabilities, native search
+  and group-aware Fast settings.
+
 ## 2026-12-13 - MCP setup and chat refresh
 
 - Add MCP lets users select Global or Project before saving. All defaults
