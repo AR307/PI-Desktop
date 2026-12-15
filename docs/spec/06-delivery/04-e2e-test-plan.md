@@ -12,6 +12,19 @@
 
 ## Scenario catalogs
 
+### E2E-MOBILE-RESUME — Read, review and reply
+
+Run `node test/phone-flow.mjs` from `apps/mobile` with Playwright available.
+Filter by computer and session, open a request, type a multiline draft in a
+short viewport using Enter, reopen the review, choose among Deny, Allow once
+and Always allow, then press Send and check for one message. Apply each
+permission level and verify the returned chip. Switch models, read
+earlier messages and jump back to the tail. Return to the same search, check
+long Activity text, then dismiss pairing by dragging. Verify light, dark,
+reduced motion, Chinese and English layouts. The fixture replaces the desktop
+boundary, not the React application. Check the system keyboard on Android
+separately from the viewport tests.
+
 Scenarios are grouped by product domain. Add a new scenario to the file
 that owns its domain; keep its ID unique across all files.
 

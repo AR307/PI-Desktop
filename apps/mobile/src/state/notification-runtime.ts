@@ -1,5 +1,5 @@
 import type { MobileAttention, MobileSession } from "@pi-desktop/shared";
-import type { NotificationBridge, NotificationPermission, NotificationState, SettingsTarget } from "../services/notifications";
+import type { NotificationBridge, NotificationPermission, NotificationState, NotificationText, SettingsTarget } from "../services/notifications";
 import { readBackgroundDelivery, readKeepAliveMode, readNotificationPreferences, writeBackgroundDelivery, writeKeepAliveMode, writeNotificationPreferences } from "../services/preferences";
 import { AttentionCenter, type AttentionEnvironment, type AttentionItem, type AttentionRoute, type AttentionStore, type NotificationPreferences } from "./attention";
 import type { DesktopDirectory } from "./directories";
@@ -107,7 +107,7 @@ export class NotificationRuntime {
   }
   async openSettings(target: SettingsTarget) { await this.deps.bridge.openSettings(target); }
   /** Localized channel names and lock-screen text; the keep-alive text follows on its next update. */
-  async configure(text: { attention: string; results: string; background: string; publicText: string }) {
+  async configure(text: NotificationText) {
     try { await this.deps.bridge.configure(text); } catch (error) { this.deps.report(error); }
     this.applied = undefined;
     this.update();

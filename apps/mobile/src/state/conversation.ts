@@ -379,7 +379,10 @@ export class MobileConversation {
     } finally { this.patch({ busy: false }); }
   }
   async stop() { await this.mutate("turn/interrupt", {}); }
-  async approve(approvalId: string, decision: RacpApprovalDecision) { await this.mutate("approval/respond", { approvalId, decision, ...(decision === "approve" ? { permissionMode: "ask" } : {}) }); }
+  async approve(approvalId: string, decision: RacpApprovalDecision) {
+    const permissionMode = this.view().snapshot?.session.permissionMode;
+    await this.mutate("approval/respond", { approvalId, decision, ...(decision === "approve" ? { permissionMode } : {}) });
+  }
   async answer(inputId: string, answers: (string[] | null)[]) { await this.mutate("input/respond", { inputId, answers }); }
   /** Remove one queued turn before it runs. */
   async cancelQueued(turnId: string) { await this.mutate("turn/cancel", { turnId }); }

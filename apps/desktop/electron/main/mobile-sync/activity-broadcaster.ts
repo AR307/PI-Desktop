@@ -9,6 +9,7 @@ export type ActivityTarget = { activity(sessionId: string, session: MobileSessio
 export type ActivityBroadcasterDependencies = SessionProjectionDependencies & {
   images: Pick<ImageService, "states" | "subscribe">;
   targets(): ActivityTarget[];
+  publishAttention?(sessionId: string, attention: MobileAttention): void;
   log(message: string, error?: unknown): void;
   delayMs?: number;
 };
@@ -56,6 +57,10 @@ export class MobileActivityBroadcaster {
   }
   private queue(signal: SessionSignal) {
     if (this.disposed) return;
+    if (signal.attention) {
+      try { this.deps.publishAttention?.(signal.sessionId, signal.attention); }
+      catch (error) { this.deps.log("mobile push dispatch failed", error); }
+    }
     const attentions = this.pending.get(signal.sessionId) ?? [];
     if (signal.attention) attentions.push(signal.attention);
     this.pending.set(signal.sessionId, attentions);

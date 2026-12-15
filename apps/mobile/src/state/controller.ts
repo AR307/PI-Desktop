@@ -5,6 +5,7 @@ import type { PickedAttachment } from "../services/attachments";
 import { readAccount, saveAccount } from "../services/account-cache";
 import { indexedAttentionStore } from "../services/attention-store";
 import { clearAccountCache } from "../services/mobile-db";
+import { PushRegistration } from "../services/push-registration";
 import { createNotificationBridge, type NotificationBridge, type SettingsTarget } from "../services/notifications";
 import type { AttentionItem, AttentionRoute, AttentionStore, NotificationPreferences } from "./attention";
 import { MobileConversation, type ConversationOptions } from "./conversation";
@@ -39,6 +40,7 @@ export class MobileController {
   private readonly directories: MobileDirectories;
   readonly conversation: MobileConversation;
   readonly notifications: NotificationRuntime;
+  private readonly push: PushRegistration;
   private readonly stopTaps: () => void;
   private accountJob?: Promise<void>;
   private accountAgain = false;
@@ -63,9 +65,13 @@ export class MobileController {
       keepAliveText: options.keepAliveText ?? ((count) => ({ title: "PI Mobile", body: String(count) })),
       snapshot: () => ({ signedIn: this.value.signedIn, directories: this.value.directories, ...(this.liveWork() ? { live: this.liveWork() } : {}) }),
       open: () => this.value.selectedId && this.value.desktopId ? { desktopId: this.value.desktopId, sessionId: this.value.selectedId } : undefined,
-      changed: (notifications) => this.patch({ notifications }),
+      changed: (notifications) => {
+        this.patch({ notifications });
+        if (this.value.signedIn) void this.push.sync();
+      },
       report: (error) => this.report(error, true),
     });
+    this.push = new PushRegistration(account, () => this.value.signedIn ? this.notifications.view : undefined);
     this.value = { ...this.value, notifications: this.notifications.view };
     this.stopTaps = bridge.onTap((route) => { void this.openFromNotification(route); });
     this.directories = new MobileDirectories(account, {
@@ -123,6 +129,7 @@ export class MobileController {
     if (error instanceof AccountError && error.code === "UNAUTHORIZED") {
       const accountId = this.account.session?.account.id;
       this.stopAccountRefresh();
+      void this.push.signOut();
       void this.account.clear().catch((failure: unknown) => this.patch({ error: String(failure) }));
       this.conversation.clearDrafts();
       void this.disconnect().then(() => this.directories.close()).then(() => accountId ? clearAccountCache(accountId) : undefined)
@@ -199,6 +206,7 @@ export class MobileController {
     const [grants, devices] = await Promise.all([this.account.grants(), this.account.devices()]);
     if (!identity || this.account.session?.account.id !== identity.account.id || !this.value.signedIn) return;
     const accountId = this.account.session.account.id;
+    void this.push.sync();
     this.patch({ grants, devices, ...(this.value.offline ? { offline: false } : {}), ...(this.value.error === "networkUnavailable" ? { error: undefined } : {}) });
     const current = () => this.value.signedIn && this.account.session?.account.id === accountId;
     await saveAccount(accountId, grants, devices, current);
@@ -287,6 +295,7 @@ export class MobileController {
     const accountId = this.account.session?.account.id;
     this.patch({ signedIn: false });
     this.stopAccountRefresh();
+    await this.push.signOut();
     await this.disconnect(); await this.directories.close();
     const confirmed = await this.account.logout();
     await this.accountJob?.catch(() => undefined);
@@ -298,6 +307,7 @@ export class MobileController {
   async dispose() {
     this.stopAccountRefresh();
     this.stopTaps();
+    this.push.dispose();
     this.notifications.dispose();
     await this.disconnect(); await this.directories.close(); this.listeners.clear();
   }

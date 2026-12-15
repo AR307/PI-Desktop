@@ -37,6 +37,7 @@ function liveState() {
 
 /** Harness: a fake Agent Host + host RPC behind one MobilePeer with captured replies. */
 function buildPeer({ bigMessage = "big ".repeat(80_000), oversizedMessage, grants = [{ id: "grant-1", scope: { kind: "session", id: "s1", label: "Session" } }], sessions = [SESSION], groups = [] } = {}) {
+  let current = { ...sessions[0] };
   const fullMessage = oversizedMessage ?? { id: "m-big", role: "assistant", content: bigMessage, createdAt: SESSION.createdAt };
   const fullItem = { id: fullMessage.id, turnId: "", itemType: "message", status: "completed", createdAt: fullMessage.createdAt, content: fullMessage };
   const calls = { agent: [], host: [] };
@@ -48,7 +49,7 @@ function buildPeer({ bigMessage = "big ".repeat(80_000), oversizedMessage, grant
     sessionState: async (sessionId) => { calls.agent.push(["sessionState", sessionId]); return liveState(); },
     snapshot: async (sessionId, _summary, options) => { calls.agent.push(["snapshot", sessionId, options]); return { ...liveState(), items: oversizedMessage ? [fullItem] : [], hasMoreHistory: true, syncRevision: 12 }; },
     history: async (_principal, params) => { calls.agent.push(["history", params]); return { items: oversizedMessage ? [fullItem] : [], hasMore: false, revision: 4, syncRevision: 12 }; },
-    describeSession: () => racpSession(),
+    describeSession: (record) => ({ ...racpSession(), permissionMode: record.permissionMode }),
     queueEntries: (sessionId) => { calls.agent.push(["queueEntries", sessionId]); return [{ turn: { id: "turn-q1" }, content: "queued prompt text" }]; },
     getTurn: (turnId) => ({ id: turnId, sessionId: "s1", status: "queued" }),
     prioritizeTurn: async (_principal, turnId) => { calls.agent.push(["prioritizeTurn", turnId]); return { id: turnId, sessionId: "s1", status: "queued", admission: "queue", effectivePermissionMode: "ask" }; },
@@ -59,6 +60,10 @@ function buildPeer({ bigMessage = "big ".repeat(80_000), oversizedMessage, grant
   const host = {
     call: async (method, params) => {
       calls.host.push([method, params]);
+      if (method === "session.configure") {
+        current = { ...current, ...params };
+        return { session: current };
+      }
       if (method === "settings.get") return {};
       if (method === "providers.get") return {};
       if (method === "plans.pending") return { plans: [] };
@@ -76,7 +81,7 @@ function buildPeer({ bigMessage = "big ".repeat(80_000), oversizedMessage, grant
     host: () => host, agent: () => agent,
     account: { snapshot: () => ({ status: "connected", account: { id: 1 } }) },
     images: { subscribe: () => () => {}, subscribeConfiguration: () => () => {}, states: () => [], abortSession: () => false },
-    scope: { sessions: async () => sessions, groups: async () => groups, require: async () => SESSION },
+    scope: { sessions: async () => sessions, groups: async () => groups, require: async () => current },
     grants: () => grants,
     send: (frame) => sent.push(JSON.parse(frame)),
     close: (reason) => { throw new Error(`peer closed: ${reason}`); },
@@ -90,12 +95,47 @@ function buildPeer({ bigMessage = "big ".repeat(80_000), oversizedMessage, grant
     if (reply.error) throw Object.assign(new Error(reply.error.message), { data: reply.error.data });
     return reply.result;
   };
-  return { peer, request, calls, sent };
+  return { peer, request, calls, sent, agent };
 }
 
 async function initialize(request) {
   return request("connection/initialize", { protocolVersion: RACP_PROTOCOL_VERSION, client: { name: "test", version: "0" }, bindings: ["RACP-WS"], capabilities: {} });
 }
+
+test("the paired phone can grant a tool for this session but cannot turn a plan into a tool grant", async () => {
+  const { request, agent } = buildPeer();
+  const tool = { id: "tool", kind: "tool", allowedDecisions: ["allow-once", "deny"] };
+  const plan = { id: "plan", kind: "plan", allowedDecisions: ["approve", "reject"], allowedPermissionModes: ["ask", "auto"] };
+  agent.pendingApprovals = () => [tool, plan];
+  agent.sessionState = async () => ({ ...liveState(), pendingApprovals: agent.pendingApprovals() });
+  agent.respondApproval = async (_, response) => response;
+  await initialize(request);
+  const { state } = await request("session/state", { sessionId: "s1" });
+  assert.ok(state.pendingApprovals[0].allowedDecisions.includes("allow-session"));
+  assert.deepEqual(state.pendingApprovals[1], plan);
+  assert.deepEqual(tool.allowedDecisions, ["allow-once", "deny"]);
+  const grant = { sessionId: "s1", decision: "allow-session" };
+  assert.equal((await request("approval/respond", { ...grant, approvalId: "tool" })).decision, grant.decision);
+  await assert.rejects(request("approval/respond", { ...grant, approvalId: "plan" }));
+  assert.equal((await request("approval/respond", { sessionId: "s1", approvalId: "plan", decision: "approve", permissionMode: "auto" })).permissionMode, "auto");
+});
+
+test("mobile permission changes persist independently of the model and reject read-only sessions", async () => {
+  const { request, calls } = buildPeer();
+  await initialize(request);
+  for (const permissionMode of ["accept-edits", "auto", "ask"]) {
+    const { session } = await request("session/configure", { sessionId: "s1", permissionMode });
+    assert.equal(session.permissionMode, permissionMode);
+    assert.equal((await request("session/get", { sessionId: "s1" })).session.permissionMode, permissionMode);
+  }
+  await assert.rejects(request("session/configure", { sessionId: "s1", permissionMode: "inherit" }));
+  assert.deepEqual(calls.host.filter(([method]) => method === "session.configure").map(([, args]) => args),
+    ["accept-edits", "auto", "ask"].map(permissionMode => ({ id: "s1", mode: "agent", permissionMode })));
+  const locked = buildPeer({ sessions: [{ ...SESSION, capabilities: { canPrompt: false } }] });
+  await initialize(locked.request);
+  await assert.rejects(locked.request("session/configure", { sessionId: "s1", permissionMode: "auto" }));
+  assert.ok(!locked.calls.host.some(([method]) => method === "session.configure"));
+});
 
 test("initialize advertises the light-state and item-content capabilities", async () => {
   const { request } = buildPeer();

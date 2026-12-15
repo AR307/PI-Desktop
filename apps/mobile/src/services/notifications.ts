@@ -6,11 +6,16 @@ export type NotificationPermission = "granted" | "denied" | "prompt" | "unsuppor
 export type NotificationState = { permission: NotificationPermission; keepAlive: boolean; batteryRestricted: boolean; manufacturer?: string };
 export type SettingsTarget = "notifications" | "battery" | "app";
 
-type NativeNotifications = {
+export type NotificationText = {
+  attention: string; results: string; background: string; publicText: string;
+  bodies?: Record<"approval" | "input" | "completed" | "failed", string>;
+};
+
+type NativeNotifications = import("./push-registration").PushPlugin & {
   getState(): Promise<NotificationState>;
   requestPermission(): Promise<NotificationState>;
   requestBackgroundExemption(): Promise<NotificationState>;
-  configure(options: { channels: { attention: string; results: string; background: string }; publicText: string }): Promise<void>;
+  configure(options: { channels: { attention: string; results: string; background: string }; publicText: string; bodies?: NotificationText["bodies"] }): Promise<void>;
   show(options: AttentionNotification): Promise<void>;
   cancel(options: { tag: string }): Promise<void>;
   setKeepAlive(options: { enabled: boolean; title: string; body: string }): Promise<{ running: boolean }>;
@@ -36,7 +41,7 @@ export interface NotificationBridge extends AttentionPresenter {
   requestPermission(): Promise<NotificationState>;
   /** System dialog that exempts the app from battery optimization. */
   requestBackgroundExemption(): Promise<NotificationState>;
-  configure(text: { attention: string; results: string; background: string; publicText: string }): Promise<void>;
+  configure(text: NotificationText): Promise<void>;
   setKeepAlive(enabled: boolean, title: string, body: string): Promise<void>;
   openSettings(target: SettingsTarget): Promise<void>;
   onTap(listener: (route: AttentionRoute) => void): () => void;
@@ -44,15 +49,17 @@ export interface NotificationBridge extends AttentionPresenter {
 
 const unsupported: NotificationState = { permission: "unsupported", keepAlive: false, batteryRestricted: false };
 
+export const mobileNotifications = registerPlugin<NativeNotifications>("MobileNotifications");
+
 function nativeBridge(): NotificationBridge {
-  const plugin = registerPlugin<NativeNotifications>("MobileNotifications");
+  const plugin = mobileNotifications;
   return {
     show: (notification) => plugin.show(notification),
     clear: (tag) => plugin.cancel({ tag }),
     state: () => plugin.getState(),
     requestPermission: () => plugin.requestPermission(),
     requestBackgroundExemption: () => plugin.requestBackgroundExemption(),
-    configure: ({ publicText, ...channels }) => plugin.configure({ channels, publicText }),
+    configure: ({ publicText, bodies, ...channels }) => plugin.configure({ channels, publicText, bodies }),
     setKeepAlive: async (enabled, title, body) => { await plugin.setKeepAlive({ enabled, title, body }); },
     openSettings: (target) => plugin.openSettings({ target }),
     onTap(listener) {

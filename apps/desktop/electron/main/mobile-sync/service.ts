@@ -14,6 +14,7 @@ import { object, string } from "./validation";
 import { MobileRequestCooldown, MobileServiceError } from "@pi-desktop/shared";
 import type { MobileDeviceCredentials } from "./device-credentials";
 import { registerMobileDevice } from "./device-registration";
+import { MobilePushPublisher } from "./push-publisher";
 
 type Dependencies = {
   dataDir: string; account: MirrorCodingAccount; images: ImageService;
@@ -43,11 +44,20 @@ export class MobileSyncService {
   private stopConfiguration: () => void;
   private readonly cooldown = new MobileRequestCooldown();
   private readonly activity: MobileActivityBroadcaster;
+  private readonly push: MobilePushPublisher;
   constructor(private deps: Dependencies) {
     this.scope = new MobileScopeAccess(deps.host);
+    this.push = new MobilePushPublisher({
+      account: deps.account, scope: this.scope, log: deps.log,
+      context: () => !this.disposed && this.active && this.settings ? {
+        accountId: this.settings.accountId, desktopDeviceId: this.settings.deviceId,
+        grants: this.state.grants.filter((grant) => this.accepts(grant)),
+      } : undefined,
+    });
     this.activity = new MobileActivityBroadcaster({
       host: deps.host, agent: deps.agent, images: deps.images, log: deps.log,
       targets: () => [...this.peers.values()].map(({ peer }) => peer).filter((peer) => peer.wantsActivity),
+      publishAttention: (sessionId, attention) => this.push.publish(sessionId, attention),
     });
     this.stopConfiguration = onSessionConfigured(() => {
       deps.send(IPC.event.sessionsChanged, { reason: "session.configure" });
@@ -63,7 +73,11 @@ export class MobileSyncService {
       for (const { peer } of this.peers.values()) peer.desktopChanged();
     }
   }
-  private publish(patch: Partial<MobileSyncStatus> = {}) { this.state = { ...this.state, ...patch }; this.deps.send(IPC.event.mobileSyncChanged, this.status()); }
+  private publish(patch: Partial<MobileSyncStatus> = {}) {
+    this.state = { ...this.state, ...patch };
+    if (patch.grants) this.push.grantsChanged();
+    this.deps.send(IPC.event.mobileSyncChanged, this.status());
+  }
   async start() {
     this.started = true;
     const saved = (await this.deps.host().call<AppSettings>("settings.get")).mobileSync;
@@ -73,6 +87,7 @@ export class MobileSyncService {
     else this.publish({ status: this.deps.account.snapshot().status === "connected" ? "offline" : "signed_out" });
   }
   accountChanged() {
+    this.push.accountChanged();
     if (!this.started || this.disposed) return;
     const account = this.deps.account.snapshot();
     if (account.status !== "connected" || String(account.account?.id ?? "") !== this.settings?.accountId) {
@@ -107,7 +122,7 @@ export class MobileSyncService {
   }
   async revoke(id: string): Promise<MobileSyncStatus> {
     if (!this.settings || !this.state.grants.some((grant) => grant.id === id)) throw new Error("mobile_grant_not_found");
-    await this.write(async () => { this.settings!.revokedGrantIds.push(id); await this.persist(); });
+    await this.write(async () => { this.settings!.revokedGrantIds.push(id); this.push.grantsChanged(); await this.persist(); });
     this.publish({ grants: this.state.grants.filter((grant) => grant.id !== id) });
     this.reconcilePeers();
     try {
@@ -126,6 +141,7 @@ export class MobileSyncService {
       if (!this.settings) throw new Error("mobile_login_required");
       this.settings.accountSyncEnabled = enabled;
       this.settings.accountSharingPending = true;
+      this.push.grantsChanged();
       await this.persist();
     });
     this.publish({ accountSyncEnabled: enabled, accountSharingPending: true, error: undefined });
@@ -287,6 +303,7 @@ export class MobileSyncService {
   }
   async forgetDevice(): Promise<void> {
     this.active = false;
+    this.push.accountChanged();
     this.epoch += 1;
     this.disconnect();
     await this.refreshTask;
@@ -295,7 +312,7 @@ export class MobileSyncService {
     await this.deps.host().call("settings.set", { mobileSync: null });
     this.publish({ status: "signed_out", deviceId: undefined, grants: [], pairings: [], accountSyncEnabled: false, accountSharingPending: false, error: undefined, retryAt: undefined });
   }
-  dispose() { this.stopConfiguration(); this.activity.dispose(); this.disposed = true; this.epoch += 1; this.disconnect(); }
+  dispose() { this.stopConfiguration(); this.activity.dispose(); this.push.dispose(); this.disposed = true; this.epoch += 1; this.disconnect(); }
 }
 
 const sameScope = (left: MobileSyncScope, right: MobileSyncScope) => left.kind === right.kind && left.id === right.id;

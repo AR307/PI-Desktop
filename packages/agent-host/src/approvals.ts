@@ -16,6 +16,13 @@ import {
 import { racpError } from "./errors.js";
 import type { Clock, Principal } from "./ports.js";
 
+/** Keep the broadcast policy unchanged; only a paired owner sees the local tool choices. */
+export function approvalForPrincipal(request: RacpApprovalRequest, principal: Principal): RacpApprovalRequest {
+  if (request.kind !== "tool" || !principal.pairedDevice || !principal.roles.includes("owner")
+    || !request.allowedDecisions.includes("allow-once") || request.allowedDecisions.includes("allow-session")) return request;
+  return { ...request, allowedDecisions: [...request.allowedDecisions, "allow-session"] };
+}
+
 /** How the Host settles a decision. Electron Main adapts `permissions.resolve`
  * and the Plan/Goal `plans.resolve` flow, which needs ids only Main tracks. */
 export interface ApprovalPort {
@@ -186,7 +193,7 @@ export class ApprovalBroker {
         details: { expectedRevision: expected, approvalRevision: entry.request.revision },
       });
     }
-    const decisions: readonly string[] = entry.request.allowedDecisions;
+    const decisions = approvalForPrincipal(entry.request, principal).allowedDecisions;
     if (!decisions.includes(response.decision)) {
       throw racpError("INVALID_ARGUMENT", `decision ${response.decision} is not offered by this approval`);
     }

@@ -10,6 +10,10 @@
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   color-scheme: dark;
+  accent-color: var(--m-accent);
+  caret-color: var(--m-accent);
+  scrollbar-color: var(--m-border-strong) transparent;
+  scrollbar-width: thin;
 }
 :root[data-theme="light"] { color-scheme: light; }
 *, *::before, *::after { box-sizing: border-box; }
@@ -40,12 +44,12 @@ button {
   touch-action: manipulation;
   transition: background var(--m-dur-fast) var(--m-ease-standard), transform var(--m-dur-fast) var(--m-ease-standard), opacity var(--m-dur-fast) var(--m-ease-standard), color var(--m-dur-fast) var(--m-ease-standard);
 }
-button:active:not(:disabled) { transform: scale(0.97); }
+button:active:not(:disabled) { transform: scale(0.97); transition-duration: 55ms; }
 button:disabled { opacity: 0.42; cursor: default; }
-:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 2px; }
 
 .button-primary, .primary, .send-button { background: var(--m-accent); color: var(--m-on-accent); }
-.button-primary:active:not(:disabled), .primary:active:not(:disabled) { background: var(--ds-accent-hover); }
+.button-primary:active:not(:disabled), .primary:active:not(:disabled) { background: var(--m-accent-pressed); }
 .button-quiet { background: transparent; }
 .button-danger, .danger { color: var(--m-danger); }
 .button-block { width: 100%; }
@@ -53,24 +57,25 @@ button:disabled { opacity: 0.42; cursor: default; }
 .icon-button:active:not(:disabled) { background: var(--m-surface-hover); }
 
 input, textarea, select {
+  min-width: 0;
   width: 100%;
   min-height: 48px;
   padding: 12px 14px;
   border: 1px solid transparent;
   border-radius: var(--m-radius-md);
-  background: var(--ds-field-inset-bg);
+  background: var(--m-surface);
   font-size: 16px;
   transition: border-color var(--m-dur-fast) var(--m-ease-standard), background var(--m-dur-fast) var(--m-ease-standard);
 }
-input:focus, textarea:focus, select:focus { outline: none; border-color: var(--m-border-strong); background: var(--ds-field-inset-focus-bg); }
-input::placeholder, textarea::placeholder { color: var(--ds-placeholder-ink); }
+input:focus, textarea:focus, select:focus { outline: none; border-color: var(--m-accent); background: var(--m-bg); }
+input::placeholder, textarea::placeholder { color: var(--m-text-3); }
 label { display: grid; gap: var(--m-space-2); font-size: var(--m-text-subhead); color: var(--m-text-2); }
 
 pre, code { font-family: var(--m-mono); }
-pre { margin: var(--m-space-2) 0; padding: var(--m-space-3); max-width: 100%; overflow: auto; border-radius: var(--m-radius-sm); background: var(--ds-bg-inset); font-size: var(--m-text-footnote); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre { margin: var(--m-space-2) 0; padding: var(--m-space-3); max-width: 100%; overflow: auto; border-radius: var(--m-radius-sm); background: var(--m-surface); font-size: var(--m-text-subhead); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .muted, small { color: var(--m-text-3); font-size: var(--m-text-subhead); }
-.error-text { color: var(--m-danger); font-size: var(--m-text-footnote); }
+.error-text { overflow-wrap: anywhere; color: var(--m-danger); font-size: var(--m-text-footnote); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .spin { animation: rotate 0.9s linear infinite; }
 .tabular { font-variant-numeric: tabular-nums; }

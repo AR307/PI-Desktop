@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { RacpError, type AgentHost, type Principal } from "@pi-desktop/agent-host";
+import { approvalForPrincipal, RacpError, type AgentHost, type Principal } from "@pi-desktop/agent-host";
 import { toRacpItem, type HostRpc } from "@pi-desktop/host-runtime";
 import { encodeFrame, errorObjectFrom, isRequest, parseFrame } from "@pi-desktop/racp/framing";
 import {
   APP_VERSION, MOBILE_ATTACHMENT_CHUNK_BYTES, MOBILE_ITEM_CONTENT_LIMIT, MOBILE_SESSION_ACTIVITY_NOTIFICATION,
-  RACP_DEFAULT_LIMITS, RACP_DEFAULT_POLICY, RACP_EVENT_NOTIFICATION, RACP_PROTOCOL_VERSION, RACP_SUBSCRIPTION_CLOSED_NOTIFICATION,
+  RACP_PERMISSION_MODES, RACP_DEFAULT_LIMITS, RACP_DEFAULT_POLICY, RACP_EVENT_NOTIFICATION, RACP_PROTOCOL_VERSION, RACP_SUBSCRIPTION_CLOSED_NOTIFICATION,
   SESSION_THINKING_LEVELS, isModeId, validateImageOptions,
   protocolVersionsCompatible, type MobileAttention, type MobileDirectoryPage, type MobileGrant, type MobileProject, type MobileSession, type MobileSessionActivity, type MobileSessionChangesPage, type MobileSessionConfigureInput, type MobileSessionHistoryPage, type MobileSessionSnapshot, type MobileSessionState, type ProjectGroupRecord, type UiMessage,
-  type RacpApprovalResponse, type RacpCursor, type RacpEventEnvelope, type RacpInitializeResult, type RacpInputResponse,
+  type RacpApprovalRequest, type RacpApprovalResponse, type RacpCursor, type RacpEventEnvelope, type RacpInitializeResult, type RacpInputResponse,
   type SessionSummary, type SessionDetail, type PlanProposal, type ThinkingLevel,
 } from "@pi-desktop/shared";
 import type { ImageService } from "../images/service";
@@ -200,7 +200,7 @@ export class MobilePeer {
         const approval = agent.pendingApprovals(sessionId).find((item) => item.id === approvalId);
         if (!approval) throw new RacpError("CONFLICT", "approval_already_resolved");
         const decision = string(params.decision, "decision") as RacpApprovalResponse["decision"];
-        if (!approval.allowedDecisions.includes(decision)) throw new RacpError("INVALID_ARGUMENT", "invalid_decision");
+        if (!approvalForPrincipal(approval, this.principal).allowedDecisions.includes(decision)) throw new RacpError("INVALID_ARGUMENT", "invalid_decision");
         const permissionMode = params.permissionMode as RacpApprovalResponse["permissionMode"];
         if (permissionMode && !approval.allowedPermissionModes?.includes(permissionMode)) throw new RacpError("INVALID_ARGUMENT", "invalid_permission_mode");
         return agent.respondApproval(this.principal, { approvalId, decision, ...(permissionMode ? { permissionMode } : {}), context: { requestId: randomUUID() } });
@@ -281,9 +281,14 @@ export class MobilePeer {
   }
   private async configure(record: SessionSummary, params: Record<string, unknown>): Promise<MobileSession> {
     if (!canPrompt(record)) throw new RacpError("FORBIDDEN", "session_read_only");
+    const input = parseConfiguration(params);
+    if (input.permissionMode && Object.keys(input).length === 1) {
+      const result = await configureSession(this.deps.host(), record.id, { mode: record.mode, permissionMode: input.permissionMode });
+      if (!result.session) throw new RacpError("NOT_FOUND", "session_not_found");
+      return this.describe(result.session);
+    }
     const previousRecord = record;
     const current = await this.describe(record);
-    const input = parseConfiguration(params);
     const requestedMode = input.mode ?? current.taskMode;
     const currentMode = current.taskMode;
     const state = await this.deps.agent().sessionState(record.id);
@@ -314,7 +319,7 @@ export class MobilePeer {
       } catch (error) {
         throw new RacpError("INVALID_ARGUMENT", error instanceof Error ? error.message : "invalid_image_options");
       }
-      await configureSession(this.deps.host(), record.id, { mode: "agent" });
+      await configureSession(this.deps.host(), record.id, { mode: "agent", permissionMode: input.permissionMode });
       try {
         await this.deps.images.configure(record.id, {
           active: true,
@@ -328,6 +333,7 @@ export class MobilePeer {
     } else {
       const result = await configureSession(this.deps.host(), record.id, {
         mode: requestedMode,
+        ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
         ...(input.ultra === undefined ? {} : { ultra: input.ultra }),
         ...(input.fast === undefined ? {} : { fast: input.fast }),
         ...(providerId !== undefined ? { providerId } : {}),
@@ -367,7 +373,7 @@ export class MobilePeer {
     ]);
     if (snapshot.syncRevision === undefined) throw new RacpError("HOST_DISCONNECTED", "snapshot_sync_revision_missing");
     const fitted = fitMobileHistory(snapshot.items);
-    return { ...snapshot, items: fitted.items, hasMoreHistory: snapshot.hasMoreHistory || fitted.omitted,
+    return { ...snapshot, pendingApprovals: snapshot.pendingApprovals.map(item => approvalForPrincipal(item, this.principal)), items: fitted.items, hasMoreHistory: snapshot.hasMoreHistory || fitted.omitted,
       session, ...context, syncRevision: snapshot.syncRevision };
   }
   /** The snapshot minus its transcript page: live state for cached clients. */
@@ -377,7 +383,7 @@ export class MobilePeer {
       this.deps.agent().sessionState(record.id),
       this.describe(record),
     ]);
-    return { ...state, session, ...context, syncRevision: await this.syncRevision(record.id) };
+    return { ...state, session, pendingApprovals: state.pendingApprovals.map(item => approvalForPrincipal(item, this.principal)), ...context, syncRevision: await this.syncRevision(record.id) };
   }
   /** Session-scoped extras both projections carry: plans, image jobs, queue previews, compaction marks. */
   private async sessionContext(sessionId: string) {
@@ -448,7 +454,10 @@ export class MobilePeer {
       }
       catch { this.deps.close("share_revoked"); return; }
       if (!this.closed) {
-        this.deps.send(encodeFrame({ jsonrpc: "2.0", method: RACP_EVENT_NOTIFICATION, params: event }));
+        const params = event.kind === "approval.requested"
+          ? { ...event, payload: approvalForPrincipal(event.payload as RacpApprovalRequest, this.principal) }
+          : event;
+        this.deps.send(encodeFrame({ jsonrpc: "2.0", method: RACP_EVENT_NOTIFICATION, params }));
       }
     }).catch(() => this.deps.close("delivery_failed")).finally(() => { this.pendingEvents -= 1; });
   }
@@ -492,7 +501,7 @@ async function rethrowAfterRollback(error: unknown, host: () => HostRpc, record:
 async function restoreHostConfiguration(host: () => HostRpc, record: SessionSummary): Promise<void> {
   await configureSession(host(), record.id, {
     ultra: record.ultra === true, fast: record.fast === true,
-    mode: record.mode,
+    mode: record.mode, permissionMode: record.permissionMode,
     ...(record.providerId !== undefined ? { providerId: record.providerId } : {}),
     ...(record.modelId !== undefined ? { modelId: record.modelId } : {}),
     ...(record.thinkingLevel !== undefined ? { thinkingLevel: record.thinkingLevel } : {}),
@@ -502,6 +511,8 @@ async function restoreHostConfiguration(host: () => HostRpc, record: SessionSumm
 function parseConfiguration(params: Record<string, unknown>): MobileSessionConfigureInput {
   if (params.ultra !== undefined && typeof params.ultra !== "boolean") throw new RacpError("INVALID_ARGUMENT", "invalid_ultra");
   if (params.fast !== undefined && typeof params.fast !== "boolean") throw new RacpError("INVALID_ARGUMENT", "invalid_fast");
+  const permissionMode = RACP_PERMISSION_MODES.find(mode => mode === params.permissionMode);
+  if (params.permissionMode !== undefined && !permissionMode) throw new RacpError("INVALID_ARGUMENT", "invalid_permission_mode");
   const modeValue = params.mode;
   if (modeValue !== undefined && !isModeId(modeValue)) {
     throw new RacpError("INVALID_ARGUMENT", "invalid_task_mode");
@@ -529,6 +540,7 @@ function parseConfiguration(params: Record<string, unknown>): MobileSessionConfi
     };
   }
   return {
+    ...(permissionMode ? { permissionMode } : {}),
     ...(modeValue !== undefined ? { mode: modeValue } : {}),
     ...(typeof params.ultra === "boolean" ? { ultra: params.ultra } : {}),
     ...(typeof params.fast === "boolean" ? { fast: params.fast } : {}),

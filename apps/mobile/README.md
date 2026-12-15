@@ -4,6 +4,17 @@ Android companion for an online PI Desktop. The desktop owns history, execution,
 approvals, model settings and image generation. MirrorCoding authenticates and
 pairs devices and relays their connections; it does not execute agents.
 
+## Phone UI acceptance
+
+From this package run `node test/phone-flow.mjs` with Playwright and Chromium.
+Set `PI_TEST_PLAYWRIGHT` to the installed module path if it is outside the package.
+Set `PI_TEST_BROWSER=webkit` to use WebKit.
+
+The local Vite test entry renders the real screens with sample desktop data.
+It checks filtering, review and reply, model changes, reading position,
+Activity width and sheet dismissal. Screenshots go to `.artifacts/phone/`.
+The test entry is separate from the application build.
+
 ## Development
 
 Requires the repository's Node version, pnpm, JDK 21 and Android SDK 36.
@@ -89,8 +100,17 @@ from Me or Activity, never at launch. Vendor ROMs that freeze background apps
 (ColorOS, OriginOS, HyperOS, EMUI/MagicOS) hold notifications until the app is
 opened again. The app detects such late deliveries, names the vendor's
 background switch, and can ask Android for the battery exemption
-(`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, distributed outside Google Play). A swiped-away app receives nothing until
-reopened; see [the ADR](../../docs/adr/mobile-attention-push.md).
+(`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, distributed outside Google Play). See [the ADR](../../docs/adr/mobile-attention-push.md).
+
+For Android cloud delivery, register `xyz.mirrorcoding.pi.mobile` in Firebase
+and place its untracked `google-services.json` under `android/app/` before
+building. Use the matching MC project and enable Firebase Cloud Messaging
+API v1. Never bundle service credentials. QA application ID overrides omit
+the production configuration. Verify on a Play-enabled device: sign in,
+allow notifications, open a shared session, background the app with the relay
+off, trigger a desktop approval, tap the single notification and return to
+the session. Repeat with the relay on and check that it only alerts once.
+Disable notifications and sign out to verify suppression.
 
 Conversation controls update only the current shared session. The phone can
 choose Agent, Plan, Goal or Image and select any currently usable desktop chat

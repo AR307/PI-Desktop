@@ -48,6 +48,15 @@ below. Me holds the account, computers with their localized grants, pairing and
 revocation, notification and background-connection settings, appearance,
 language, Android updates and sign-out.
 
+Session rows reserve space for the action state and timestamp, truncating
+long context before those fields. The selected title connects the row to
+the reading header. Returning preserves the search, computer and list position.
+Focusing the reply field folds the current review without answering it or
+discarding input. The next request can expand independently. The transcript
+tracks keyboard and content size changes at the live tail, but not when the
+reader has scrolled away. Reduced motion makes navigation and return-to-latest
+immediate; sheets still track a manual drag.
+
 A conversation opens over the tabs and hides the tab bar. Its header shows the
 session, desktop and connection state without an extra online banner. Mode and
 model controls open accessible bottom sheets; pairing uses the same sheet
@@ -204,6 +213,17 @@ Running chat edits affect the next turn only; image and auxiliary requests do no
 inherit it. MC transports these existing RACP payloads without new server state.
 
 
+## Phone approvals and reply (2026-12-15)
+
+The permission chip changes only the selected writable session via
+`session/configure`: `ask`, `accept-edits`, or `auto`. A permission-only
+request preserves task mode and model selection. The host owns persistence
+and the phone renders its response. A pending request still needs a decision.
+Paired owners may select `allow-session` for a tool. The scope is the
+current session; Plan/Goal approvals use the selected permission mode.
+The multiline composer treats Enter as a newline. Send explicitly submits
+the draft and attachments; failed sends retain the draft.
+
 ## Session attention notifications
 
 The phone opts in with `directory/subscribe { activity: true }`. The desktop then
@@ -239,8 +259,12 @@ service keeps the relay connected: Smart (default) while any task on an online
 computer runs, queues, waits for the user or generates images, plus two minutes;
 Always while signed in with a shared computer; or Off. It never runs while
 notifications are turned off. The service starts only when the app leaves the
-foreground and stops when it returns. A swiped-away or force-stopped app
-receives nothing until it is opened again. See
+foreground and stops when it returns. With Firebase configured, Android
+can receive a data-only notification while the relay is disconnected. The
+desktop publishes only routing and attention metadata to authorized devices.
+The app binds its FCM token after notification consent; the native receiver
+checks the device and enabled category, and uses the live notification tag
+and event ID to avoid duplicates. Android force-stop suspends delivery. See
 [architecture decision](../../adr/mobile-attention-push.md).
 
 Several Android vendors freeze background apps despite a foreground service

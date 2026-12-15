@@ -1,36 +1,42 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Archive, Folder, Image as ImageIcon, ListChecks, MessageSquare, Monitor, Plus, RefreshCw, Search, Sparkles, Target, WifiOff, X } from "lucide-react";
+import { Activity, Archive, CircleAlert, Clock3, Folder, Image as ImageIcon, ListChecks, MessageSquare, MessageCircleQuestion, Monitor, Plus, RefreshCw, Search, ShieldAlert, Target, WifiOff, X } from "lucide-react";
 import type { MobileSession } from "@pi-desktop/shared";
 import type { MobileController, MobileView } from "../state/controller";
 import type { DesktopDirectory } from "../state/directories";
 import { needsUser, relativeTime, sessionStatus, type SessionStatusKind } from "../state/labels";
 import { Screen } from "../ui/Screen";
-import { EmptyState, SkeletonRows, StatusBadge } from "../ui/controls";
+import { EmptyState, SkeletonRows } from "../ui/controls";
 import { BackgroundDeliveryNotice } from "../features/notifications/BackgroundDeliveryNotice";
 
 type Entry = { directory: DesktopDirectory; session: MobileSession; status: SessionStatusKind };
-const modeIcon: Record<string, typeof Sparkles> = { agent: Sparkles, plan: ListChecks, goal: Target, image: ImageIcon };
+const modeIcon: Record<string, typeof MessageSquare> = { agent: MessageSquare, plan: ListChecks, goal: Target, image: ImageIcon };
+const progressIcon = { approval: ShieldAlert, plan: ListChecks, input: MessageCircleQuestion, running: Activity, queued: Clock3, failed: CircleAlert };
 
-export const SessionRow = memo(function SessionRow({ entry, showComputer, onOpen, locale }: { entry: Entry; showComputer: boolean; onOpen(desktopId: string, sessionId: string): void; locale: string }) {
+export const SessionRow = memo(function SessionRow({ entry, showComputer, onOpen, locale }: { entry: Entry; showComputer: boolean; onOpen(desktopId: string, sessionId: string, source: HTMLButtonElement): void; locale: string }) {
   const { t } = useTranslation("translation", { keyPrefix: "mobile" });
   const { directory, session, status } = entry;
-  const Icon = modeIcon[session.taskMode] ?? MessageSquare;
+  const Icon = status === "idle" ? modeIcon[session.taskMode] ?? MessageSquare : progressIcon[status];
   const project = directory.projects.find((candidate) => candidate.id === session.projectId)?.label;
   const meta = [showComputer ? directory.device.name : undefined, project, session.modelId].filter(Boolean).join(" · ");
-  const pill = status === "idle" ? undefined : t(status === "approval" ? "statusApproval" : status === "plan" ? "statusPlan" : status === "input" ? "statusInput" : status === "running" ? "statusRunning" : status === "queued" ? "statusQueued" : "statusFailed");
-  return <button type="button" className={`session-card ${needsUser(status) ? "attention" : ""} ${directory.device.online ? "" : "dimmed"}`} onClick={() => onOpen(directory.desktopDeviceId, session.id)}>
-    <span className="session-avatar"><Icon size={19}/>{status !== "idle" && <StatusBadge status={status}/>}</span>
+  const progress = status === "idle" ? undefined : t(status === "approval" ? "statusApproval" : status === "plan" ? "statusPlan" : status === "input" ? "statusInput" : status === "running" ? "statusRunning" : status === "queued" ? "statusQueued" : "statusFailed");
+  return <button type="button" data-status={status} className={`session-card ${needsUser(status) ? "attention" : ""} ${directory.device.online ? "" : "dimmed"}`} onClick={(event) => onOpen(directory.desktopDeviceId, session.id, event.currentTarget)}>
+    <span className="session-avatar" aria-hidden="true"><Icon size={22} strokeWidth={1.8}/></span>
     <span className="session-main">
       <span className="session-line"><span className="session-title">{session.title || t("untitledSession")}</span><span className="session-time">{relativeTime(session.updatedAt, locale)}</span></span>
-      <span className="session-meta"><span>{meta || " "}</span>{session.archived && <Archive size={13}/>}{pill && <span className={`status-pill ${status}`}>{pill}</span>}</span>
+      <span className="session-meta">
+        {progress && <span className={`status-pill ${status}`}>{progress}</span>}
+        <span className="session-context">{meta}</span>
+        {session.archived && <Archive size={14}/>}
+      </span>
     </span>
   </button>;
 });
 
-export function SessionsScreen({ controller, view, onOpen, onPair }: { controller: MobileController; view: MobileView; onOpen(desktopId: string, sessionId: string): void; onPair(): void }) {
+export function SessionsScreen({ controller, view, onOpen, onPair }: { controller: MobileController; view: MobileView; onOpen(desktopId: string, sessionId: string, source: HTMLButtonElement): void; onPair(): void }) {
   const { t, i18n } = useTranslation("translation", { keyPrefix: "mobile" });
   const [filter, setFilter] = useState<string>("all");
+  const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [archived, setArchived] = useState(false);
   const selected = filter === "all" ? undefined : view.directories.find((row) => row.desktopDeviceId === filter);
@@ -67,8 +73,8 @@ export function SessionsScreen({ controller, view, onOpen, onPair }: { controlle
     const urgent = entries.filter((entry) => needsUser(entry.status));
     const rest = entries.filter((entry) => !needsUser(entry.status));
     body = <>
-      {urgent.length > 0 && <section className="section"><div className="section-header"><span>{t("needsAttention")}</span></div><div className="session-list stagger">{urgent.map(row)}</div></section>}
-      {rest.length > 0 && <section className="section"><div className="section-header"><span>{t("recent")}</span></div><div className="session-list stagger">{rest.map(row)}</div></section>}
+      {urgent.length > 0 && <section className="section"><h2 className="section-header needs-attention">{t("needsAttention")}<span>{urgent.length}</span></h2><div className="session-list">{urgent.map(row)}</div></section>}
+      {rest.length > 0 && <section className="section"><h2 className="section-header">{t("recent")}</h2><div className="session-list">{rest.map(row)}</div></section>}
       {!entries.length && <EmptyState icon={<MessageSquare size={26}/>} title={t("noConversations")}/>}
     </>;
   }
@@ -86,13 +92,13 @@ export function SessionsScreen({ controller, view, onOpen, onPair }: { controlle
     {view.directories.length > 0 && <>
       <div className="search-field">
         <Search size={17}/>
-        <input type="search" value={query} placeholder={t("searchSessions")} aria-label={t("searchSessions")} onChange={(event) => setQuery(event.target.value)}/>
-        {query && <button type="button" className="icon-button" aria-label={t("clearSearch")} onClick={() => setQuery("")}><X size={16}/></button>}
+        <input ref={search} type="search" value={query} placeholder={t("searchSessions")} aria-label={t("searchSessions")} onChange={(event) => setQuery(event.target.value)}/>
+        {query && <button type="button" className="icon-button" aria-label={t("clearSearch")} onClick={() => { setQuery(""); search.current?.focus(); }}><X size={16}/></button>}
       </div>
       <div className="chip-row" role="group" aria-label={t("computers")}>
         <button type="button" className="chip" aria-pressed={!selected} onClick={() => setFilter("all")}>{t("allComputers")}</button>
-        {view.directories.map((directory) => <button type="button" key={directory.desktopDeviceId} className="chip grant-open" aria-pressed={filter === directory.desktopDeviceId} onClick={() => setFilter(directory.desktopDeviceId)}>
-          <span className={`dot ${directory.connection === "connected" ? "online" : ""}`}/>{directory.device.name}
+        {view.directories.map((directory) => <button type="button" key={directory.desktopDeviceId} className="chip grant-open" aria-pressed={filter === directory.desktopDeviceId} onClick={(event) => { setFilter(directory.desktopDeviceId); event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" }); }}>
+          <span className={`dot ${directory.connection === "connected" ? "online" : ""}`}/><span className="device-name">{directory.device.name}</span>
         </button>)}
         {selected && <button type="button" className="chip" aria-pressed={archived} onClick={() => setArchived(!archived)}><Archive size={14}/>{t(archived ? "hideArchived" : "showArchived")}</button>}
       </div>

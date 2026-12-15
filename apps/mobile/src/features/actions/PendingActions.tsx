@@ -3,20 +3,22 @@ import { useTranslation } from "react-i18next";
 import { ChevronDown, Hand } from "lucide-react";
 import type { PlanProposal, RacpApprovalRequest, RacpInputRequest } from "@pi-desktop/shared";
 import type { MobileController } from "../../state/controller";
+import { useMobileStore } from "../../state/store";
 import { Markdown } from "../transcript/Markdown";
 import { withoutLeadingTitle } from "../../state/labels";
 
 export function Approval({ request, controller, markdown }: { request: RacpApprovalRequest; controller: MobileController; markdown?: string }) {
   const { t } = useTranslation("translation", { keyPrefix: "mobile" });
   const [busy, setBusy] = useState(false);
+  const connected = useMobileStore(controller, (view) => view.connection === "connected");
   return <section className="action-card">
     <h3>{request.title ?? t("permission")}</h3>
     <Markdown>{markdown ? withoutLeadingTitle(markdown, request.title) : request.summary}</Markdown>
     {request.question && <p>{request.question}</p>}
-    <div className="button-row">{request.allowedDecisions.filter((decision) => decision !== "allow-session").map((decision) =>
-      <button type="button" disabled={busy} className={decision === "allow-once" || decision === "approve" ? "button-primary" : ""} key={decision}
-        onClick={async () => { setBusy(true); await controller.approve(request.id, decision); setBusy(false); }}>
-        {t(decision === "approve" ? "approvePlan" : decision === "reject" ? "rejectPlan" : decision === "deny" ? "reject" : "approve")}
+    <div className="button-row">{request.allowedDecisions.map((decision) =>
+      <button type="button" disabled={busy || !connected} className={decision === "allow-once" || decision === "approve" ? "button-primary" : ""} key={decision}
+        onClick={async () => { setBusy(true); try { await controller.approve(request.id, decision); } finally { setBusy(false); } }}>
+        {t(decision === "approve" ? "approvePlan" : decision === "reject" ? "rejectPlan" : decision === "deny" ? "reject" : decision === "allow-session" ? "allowSession" : "approve")}
       </button>)}</div>
   </section>;
 }
@@ -55,19 +57,21 @@ export function Question({ request, controller }: { request: RacpInputRequest; c
 }
 
 /** Approvals and questions stay above the composer until they are answered. */
-export function PendingDock({ controller, approvals, inputs, plans }: { controller: MobileController; approvals: RacpApprovalRequest[]; inputs: RacpInputRequest[]; plans?: PlanProposal[] }) {
+export function PendingDock({ controller, approvals, inputs, plans, open, onToggle }: {
+  controller: MobileController; approvals: RacpApprovalRequest[]; inputs: RacpInputRequest[]; plans?: PlanProposal[];
+  open: boolean; onToggle(): void;
+}) {
   const { t } = useTranslation("translation", { keyPrefix: "mobile" });
-  const [open, setOpen] = useState(true);
   const count = approvals.length + inputs.length;
   if (!count) return null;
   return <section className="pending-dock" aria-label={t("waitingForYou")}>
-    <button type="button" className="pending-dock-header" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <button type="button" className="pending-dock-header" aria-expanded={open} onClick={onToggle}>
       <Hand size={16}/>{t("waitingForYou")}<span className="pending-count">{count}</span>
       <ChevronDown size={16} className={open ? undefined : "rotate-180"}/>
     </button>
-    {open && <div className="pending-dock-body">
+    <div className="pending-dock-body" hidden={!open}>
       {approvals.map((request) => <Approval key={request.id} request={request} controller={controller} markdown={plans?.find((plan) => plan.id === request.id)?.markdown}/>)}
       {inputs.map((request) => <Question key={request.id} request={request} controller={controller}/>)}
-    </div>}
+    </div>
   </section>;
 }

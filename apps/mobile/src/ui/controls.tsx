@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
-import type { SessionStatusKind } from "../state/labels";
 
 /** A titled group of rows on a tonal card. */
 export function Section({ title, action, footer, children }: { title?: string; action?: ReactNode; footer?: ReactNode; children: ReactNode }) {
@@ -39,10 +38,6 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
 
 export function EmptyState({ icon, title, children, action }: { icon: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
   return <div className="empty-state"><span className="empty-illustration">{icon}</span><h2>{title}</h2>{children && <p>{children}</p>}{action}</div>;
-}
-
-export function StatusBadge({ status, label }: { status: SessionStatusKind | "online"; label?: string }) {
-  return <span className={`status-badge ${status}`} role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true}/>;
 }
 
 export function SkeletonRows({ count = 4 }: { count?: number }) {

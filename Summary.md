@@ -1,3 +1,29 @@
+## 2026-12-15 - Desktop and Android 0.25.0-beta.3.mc.3
+
+- Pair Windows and macOS with Android versionCode 11 for session-scoped
+  approvals, persistent permission selection and background publication.
+- Android uses explicit Send and the new phone layout. FCM delivery
+  requires the matching gateway registration and delivery worker.
+
+## 2026-12-15 - Mobile permission and messaging controls
+
+- Paired owners can grant a tool for the session. The mobile peer writes
+  the selected permission through the desktop host without changing models.
+  Enter adds a line; Send is explicit.
+- Reused the desktop background publisher from 1b78270ac. Android registers
+  with MC after consent, deduplicates live and FCM notifications, and opens
+  the shared conversation on tap. See apps/mobile/README.md for setup.
+
+## 2026-12-15 - Pi Mobile conversation handoff
+
+- Android now uses the same proof-sheet layout as the MirrorCoding PWA.
+  Session rows distinguish requests from ongoing work; the reply field keeps
+  its draft while the review area folds. Reading position follows the live
+  tail only when the reader is already there.
+- UI lives in `apps/mobile/src/{screens,features,styles}`. The native bridge,
+  account state, notification delivery and desktop protocol remain unchanged.
+  See `apps/mobile/test/phone-flow.mjs` for the local interaction path.
+
 ## 2026-12-13 - Desktop 0.25.0-beta.3.mc.2
 
 - Prepare Windows x64 and macOS arm64/x64 builds with MCP setup and

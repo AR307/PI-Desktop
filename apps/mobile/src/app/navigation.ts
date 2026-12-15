@@ -13,13 +13,17 @@ const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(pre
  * the new screen; elsewhere it is an ordinary state update and the screen's
  * own enter animation plays.
  */
-export function navigate(direction: NavDirection, apply: () => void): void {
+export function navigate(direction: NavDirection, apply: () => void, source?: HTMLButtonElement): void {
   const doc = document as TransitionDocument;
   if (!supportsViewTransitions() || reducedMotion()) { apply(); return; }
   const root = document.documentElement;
   root.dataset.nav = direction;
+  source?.classList.add("transition-source");
   const transition = doc.startViewTransition!(() => flushSync(apply));
   // A newer navigation skips this one; the state change has still been applied.
   transition.ready.catch(() => undefined);
-  void transition.finished.finally(() => { if (root.dataset.nav === direction) delete root.dataset.nav; });
+  void transition.finished.finally(() => {
+    source?.classList.remove("transition-source");
+    if (root.dataset.nav === direction) delete root.dataset.nav;
+  });
 }

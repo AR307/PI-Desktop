@@ -1,4 +1,4 @@
-import type { RacpItemSummary, RacpSession, RacpSessionChangesPage, RacpSessionSnapshot, RacpSessionState } from "../racp.js";
+import type { RacpPermissionMode, RacpItemSummary, RacpSession, RacpSessionChangesPage, RacpSessionSnapshot, RacpSessionState } from "../racp.js";
 import type { ImageGenerationCapability, ImageGenerationState, ImageSessionConfig } from "./images.js";
 import type { ModelModalities, SessionThinkingLevel, ThinkingLevel } from "./models.js";
 import type { PlanProposal } from "./plans.js";
@@ -205,6 +205,7 @@ export type MobileSessionConfiguration = {
   pendingTurn: boolean;
 };
 export type MobileSessionConfigureInput = {
+  permissionMode?: RacpPermissionMode;
   mode?: MobileTaskMode;
   providerId?: string;
   modelId?: string;
