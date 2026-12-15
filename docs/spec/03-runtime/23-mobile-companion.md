@@ -48,6 +48,15 @@ below. Me holds the account, computers with their localized grants, pairing and
 revocation, notification and background-connection settings, appearance,
 language, Android updates and sign-out.
 
+Session rows reserve space for the action state and timestamp, truncating
+long context before those fields. The selected title connects the row to
+the reading header. Returning preserves the search, computer and list position.
+Focusing the reply field folds the current review without answering it or
+discarding input. The next request can expand independently. The transcript
+tracks keyboard and content size changes at the live tail, but not when the
+reader has scrolled away. Reduced motion makes navigation and return-to-latest
+immediate; sheets still track a manual drag.
+
 A conversation opens over the tabs and hides the tab bar. Its header shows the
 session, desktop and connection state without an extra online banner. Mode and
 model controls open accessible bottom sheets; pairing uses the same sheet

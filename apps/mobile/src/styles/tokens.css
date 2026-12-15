@@ -1,24 +1,18 @@
-/*
-  Mobile design tokens. Colors come from the desktop's canonical tokens so the
-  phone reads as the same product; this layer adds the mobile type ramp,
-  spacing, radii, elevation and motion, plus static fallbacks for WebViews
-  that predate color-mix() (Chromium < 111), where the desktop tokens would
-  otherwise resolve to nothing.
-*/
+/* The companion shares desktop primitives and adds light/dark reading inks. */
 @import "../../../desktop/src/styles/tokens.css";
 
 :root {
   --m-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
   --m-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 
-  --m-text-large: 30px;
+  --m-text-large: 28px;
   --m-text-title: 20px;
   --m-text-headline: 16px;
-  --m-text-body: 15px;
+  --m-text-body: 16px;
   --m-text-callout: 14px;
   --m-text-subhead: 13px;
   --m-text-footnote: 12px;
-  --m-text-caption: 11px;
+  --m-text-caption: 12px;
 
   --m-space-1: 4px;
   --m-space-2: 8px;
@@ -32,21 +26,19 @@
   --m-radius-xs: 8px;
   --m-radius-sm: 10px;
   --m-radius-md: 14px;
-  --m-radius-lg: 20px;
+  --m-radius-lg: 16px;
   --m-radius-xl: 26px;
   --m-radius-full: 999px;
 
-  --m-control: 44px;
-  --m-header: 52px;
-  --m-tabbar: 58px;
+  --m-control: 48px;
+  --m-header: 60px;
 
   --m-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --m-ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
   --m-ease-in: cubic-bezier(0.4, 0, 1, 1);
   --m-ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --m-dur-fast: 120ms;
   --m-dur: 200ms;
-  --m-dur-slow: 320ms;
+  --m-dur-slow: 240ms;
 
   --m-safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
   --m-safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
@@ -54,32 +46,55 @@
   --m-safe-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
 
   --m-bg: var(--ds-bg-primary);
-  --m-surface: var(--ds-tile);
-  --m-surface-hover: var(--ds-tile-hover);
-  --m-surface-strong: var(--ds-tile-deep);
-  --m-raised: var(--ds-bg-elevated-opaque);
-  --m-separator: var(--ds-border-subtle);
-  --m-border: var(--ds-border-default);
-  --m-border-strong: var(--ds-border-strong);
-  --m-text: var(--ds-text-primary);
-  --m-text-2: var(--ds-text-secondary);
-  --m-text-3: var(--ds-text-muted);
-  --m-text-4: var(--ds-text-faint);
-  --m-accent: var(--ds-accent);
-  --m-on-accent: var(--ds-bg-primary);
-  --m-success: var(--ds-success);
-  --m-warning: var(--ds-warning);
-  --m-danger: var(--ds-error);
+  --m-surface: #232529;
+  --m-surface-hover: #30343b;
+  --m-surface-strong: #353941;
+  --m-raised: #222429;
+  --m-separator: #33363c;
+  --m-border: #41464e;
+  --m-border-strong: #6a7281;
+  --m-text: #f3f5fa;
+  --m-text-2: #cbd2dc;
+  --m-text-3: #a8b2c2;
+  --m-text-4: #99a6b8;
+  --m-accent: #92baff;
+  --m-accent-pressed: #b1cfff;
+  --m-accent-soft: #213452;
+  --m-on-accent: #102445;
+  --m-success: #6edcae;
+  --m-warning: #ffbe60;
+  --m-danger: #ff9494;
   --m-scrim: var(--ds-scrim);
-  --m-chrome: color-mix(in oklab, var(--ds-bg-primary) 84%, transparent);
-  --m-warning-soft: color-mix(in oklab, var(--ds-warning) 13%, transparent);
-  --m-success-soft: color-mix(in oklab, var(--ds-success) 13%, transparent);
-  --m-danger-soft: color-mix(in oklab, var(--ds-error) 13%, transparent);
+  --m-image-scrim: rgb(0 0 0 / 92%);
+  --m-warning-soft: #382b1c;
+  --m-success-soft: #19382f;
+  --m-danger-soft: #432529;
   --m-shadow-float: 0 10px 30px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.3);
   --m-shadow-soft: 0 2px 10px rgba(0, 0, 0, 0.22);
 }
 
 :root[data-theme="light"] {
+  --m-surface: #f2f5f9;
+  --m-surface-hover: #e9eef6;
+  --m-surface-strong: #e2e8f1;
+  --m-raised: #fff;
+  --m-separator: #e6ebf2;
+  --m-border: #d7dfe9;
+  --m-border-strong: #8996a9;
+  --m-text: #182537;
+  --m-text-2: #43526a;
+  --m-text-3: #56667c;
+  --m-text-4: #606f85;
+  --m-accent: #1759c8;
+  --m-accent-pressed: #13469c;
+  --m-accent-soft: #eaf2ff;
+  --m-on-accent: #fff;
+  --m-success: #087750;
+  --m-warning: #905000;
+  --m-danger: #ba3145;
+  --m-warning-soft: #fff4de;
+  --m-success-soft: #e3f6ee;
+  --m-danger-soft: #ffe9eb;
   --m-shadow-float: 0 10px 30px rgba(15, 17, 20, 0.12), 0 1px 3px rgba(15, 17, 20, 0.08);
   --m-shadow-soft: 0 2px 10px rgba(15, 17, 20, 0.07);
 }
@@ -103,10 +118,6 @@
     --ds-field-inset-bg: rgba(255, 255, 255, 0.05);
     --ds-placeholder-ink: rgba(255, 255, 255, 0.42);
     --ds-scrim: rgba(0, 0, 0, 0.45);
-    --m-chrome: rgba(24, 24, 24, 0.94);
-    --m-warning-soft: rgba(255, 133, 73, 0.13);
-    --m-success-soft: rgba(64, 201, 119, 0.13);
-    --m-danger-soft: rgba(255, 103, 100, 0.13);
   }
   :root[data-theme="light"] {
     --ds-bg-elevated: rgba(255, 255, 255, 0.7);
@@ -121,9 +132,5 @@
     --ds-tile-hover: rgba(26, 28, 31, 0.06);
     --ds-tile-deep: rgba(26, 28, 31, 0.08);
     --ds-scrim: rgba(26, 28, 31, 0.28);
-    --m-chrome: rgba(255, 255, 255, 0.94);
-    --m-warning-soft: rgba(226, 85, 7, 0.1);
-    --m-success-soft: rgba(0, 162, 64, 0.1);
-    --m-danger-soft: rgba(224, 46, 42, 0.1);
   }
 }

@@ -1,3 +1,13 @@
+## 2026-12-15 - Pi Mobile conversation handoff
+
+- Android now uses the same proof-sheet layout as the MirrorCoding PWA.
+  Session rows distinguish requests from ongoing work; the reply field keeps
+  its draft while the review area folds. Reading position follows the live
+  tail only when the reader is already there.
+- UI lives in `apps/mobile/src/{screens,features,styles}`. The native bridge,
+  account state, notification delivery and desktop protocol remain unchanged.
+  See `apps/mobile/test/phone-flow.mjs` for the local interaction path.
+
 ## 2026-12-13 - Desktop 0.25.0-beta.3.mc.2
 
 - Prepare Windows x64 and macOS arm64/x64 builds with MCP setup and

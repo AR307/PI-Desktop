@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUp, ChevronDown, ChevronUp, Paperclip, Send, Square, X } from "lucide-react";
 import type { MobileController } from "../../state/controller";
@@ -30,8 +30,8 @@ export function QueueBar({ controller }: { controller: MobileController }) {
   </div>;
 }
 
-export function Composer({ controller, draft, setDraft, files, setFiles, onSent }: {
-  controller: MobileController; draft: string; setDraft(text: string): void; files: PickedAttachment[]; setFiles(files: PickedAttachment[]): void; onSent(): void;
+export function Composer({ controller, draft, setDraft, files, setFiles, onFocus, onSent }: {
+  controller: MobileController; draft: string; setDraft(text: string): void; files: PickedAttachment[]; setFiles(files: PickedAttachment[]): void; onFocus(): void; onSent(): void;
 }) {
   const { t } = useTranslation("translation", { keyPrefix: "mobile" });
   const snapshot = useMobileStore(controller, (view) => view.snapshot);
@@ -44,7 +44,12 @@ export function Composer({ controller, draft, setDraft, files, setFiles, onSent 
   const imageRunning = snapshot?.imageJobs.some((job) => job.status === "running") ?? false;
   const running = Boolean(snapshot?.activeTurn) || imageRunning;
   const readOnly = session?.capabilities.canPrompt === false;
-  useEffect(() => { const element = input.current; if (!element) return; element.style.height = "auto"; element.style.height = `${Math.min(element.scrollHeight, 160)}px`; }, [draft]);
+  useLayoutEffect(() => {
+    const element = input.current;
+    if (!element) return;
+    element.style.height = "auto";
+    if (draft) element.style.height = `${element.scrollHeight}px`;
+  }, [draft]);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const text = draft.trim();
@@ -55,13 +60,13 @@ export function Composer({ controller, draft, setDraft, files, setFiles, onSent 
   return <form className="composer" onSubmit={(event) => void submit(event)}>
     {uncertainMessageId && <div className="composer-notice" role="status"><p>{t("pendingSend")}</p><button type="button" disabled={connection !== "connected"} onClick={() => void controller.allowRetry()}>{t("allowRetry")}</button></div>}
     {files.length > 0 && <div className="composer-attachments">{files.map((file) => <span key={file.id}><span>{file.name}</span><button type="button" className="icon-button" aria-label={t("removeAttachment")} onClick={() => setFiles(files.filter((entry) => entry.id !== file.id))}><X size={14}/></button></span>)}</div>}
-    <textarea ref={input} aria-label={t(imageMode ? "imagePrompt" : "prompt")} placeholder={t(readOnly ? "readOnly" : imageMode ? "imagePrompt" : "prompt")} value={draft} rows={1}
-      onChange={(event) => setDraft(event.target.value)} disabled={busy || Boolean(uncertainMessageId) || readOnly}/>
     <div className="composer-actions">
       <button className="icon-button" type="button" aria-label={t("attach")} disabled={busy || readOnly} onClick={() => void controller.action(async () => { const picked = await pickAttachments(Boolean(imageMode)); setFiles([...files, ...picked]); })}><Paperclip size={19}/></button>
-      <span className="composer-mode">{status}</span>
+      <textarea ref={input} onFocus={onFocus} aria-label={t(imageMode ? "imagePrompt" : "prompt")} placeholder={t(readOnly ? "readOnly" : imageMode ? "imagePrompt" : "prompt")} value={draft} rows={1}
+        onChange={(event) => setDraft(event.target.value)} disabled={busy || Boolean(uncertainMessageId) || readOnly}/>
       {running && <button type="button" className="stop-button" aria-label={t("stop")} disabled={connection !== "connected"} onClick={() => void controller.stop()}><Square size={14} fill="currentColor"/></button>}
       <button type="submit" className="send-button" aria-label={t("send")} disabled={busy || connection !== "connected" || readOnly || (!draft.trim() && files.length === 0) || Boolean(uncertainMessageId) || imageRunning}><ArrowUp size={20}/></button>
     </div>
+    <span className={`composer-mode ${running ? "working" : ""}`}>{status}</span>
   </form>;
 }

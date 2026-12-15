@@ -20,7 +20,7 @@ import { Toast } from "../ui/Toasts";
 import { navigate, supportsViewTransitions } from "./navigation";
 import { TabBar, type Tab } from "./TabBar";
 
-type Route = { kind: "tabs" } | { kind: "conversation"; desktopId: string; sessionId: string };
+type Route = { kind: "tabs" } | { kind: "conversation"; desktopId: string; sessionId: string; source?: HTMLButtonElement };
 const NOTICE_TOAST_MS = 3500;
 const ATTENTION_TOAST_MS = 5000;
 const routeKey = (desktopId: string, sessionId: string) => `${desktopId}:${sessionId}`;
@@ -96,24 +96,29 @@ export function App({ controller }: { controller: MobileController }) {
     }
   }, [view.selectedId, view.desktopId, route]);
 
-  const openSession = useCallback((desktopId: string, sessionId: string) => {
+  const openSession = useCallback((desktopId: string, sessionId: string, source?: HTMLButtonElement) => {
     const key = routeKey(desktopId, sessionId);
     opening.current = key; closing.current = undefined;
-    navigate("push", () => setRoute({ kind: "conversation", desktopId, sessionId }));
-    void controller.openSession(desktopId, sessionId).finally(() => {
-      if (opening.current !== key) return;
-      opening.current = undefined;
-      // The session could not be opened (it left the share, or the computer went away).
-      if (controller.getSnapshot().selectedId !== sessionId) navigate("pop", () => setRoute({ kind: "tabs" }));
-    });
+    // Start selection in the same update as the route. A cached selection can
+    // otherwise trigger a second push before the first snapshot is taken.
+    navigate("push", () => {
+      setRoute({ kind: "conversation", desktopId, sessionId, ...(source && { source }) });
+      void controller.openSession(desktopId, sessionId).finally(() => {
+        if (opening.current !== key) return;
+        opening.current = undefined;
+        if (controller.getSnapshot().selectedId !== sessionId) navigate("pop", () => setRoute({ kind: "tabs" }), source);
+      });
+    }, source);
   }, [controller]);
   const closeSession = useCallback(() => {
     const current = controller.getSnapshot();
     opening.current = undefined;
     closing.current = current.selectedId && current.desktopId ? routeKey(current.desktopId, current.selectedId) : undefined;
-    navigate("pop", () => setRoute({ kind: "tabs" }));
-    void controller.closeSession();
-  }, [controller]);
+    navigate("pop", () => {
+      setRoute({ kind: "tabs" });
+      void controller.closeSession();
+    }, route.kind === "conversation" ? route.source : undefined);
+  }, [controller, route]);
   const changeTab = useCallback((next: Tab) => {
     if (next !== tab) navigate("tab", () => setTab(next));
   }, [tab]);

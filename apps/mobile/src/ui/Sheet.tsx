@@ -26,8 +26,7 @@ export function Surface({ open, title, children, onClose, onBack, variant = "she
   const returnFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (open) { setPresent(true); return; }
-    const timer = setTimeout(() => setPresent(false), 200);
-    return () => clearTimeout(timer);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) setPresent(false);
   }, [open]);
   useEffect(() => {
     if (!present || !ref.current) return;
@@ -45,7 +44,7 @@ export function Surface({ open, title, children, onClose, onBack, variant = "she
 
   const draggable = variant === "sheet";
   const start = (event: ReactPointerEvent<HTMLElement>) => {
-    if (!draggable || (event.target as HTMLElement).closest("button, input, select, textarea, a")) return;
+    if (!open || !draggable || (event.target as HTMLElement).closest("button, input, select, textarea, a")) return;
     drag.current = { pointer: event.pointerId, startY: event.clientY, lastY: event.clientY, lastTime: event.timeStamp };
     event.currentTarget.setPointerCapture(event.pointerId);
     panel.current?.classList.add("dragging");
@@ -64,7 +63,7 @@ export function Surface({ open, title, children, onClose, onBack, variant = "she
     panel.current?.classList.remove("dragging");
     const offset = event.clientY - state.startY;
     const velocity = (event.clientY - state.lastY) / Math.max(1, event.timeStamp - state.lastTime);
-    if (offset > DISMISS_DISTANCE || (offset > 24 && velocity > DISMISS_VELOCITY)) onClose();
+    if (event.type !== "pointercancel" && (offset > DISMISS_DISTANCE || (offset > 24 && velocity > DISMISS_VELOCITY))) onClose();
     else panel.current?.style.setProperty("--sheet-drag", "0px");
   };
   const dragHandlers = draggable ? { onPointerDown: start, onPointerMove: move, onPointerUp: end, onPointerCancel: end } : {};
@@ -72,7 +71,9 @@ export function Surface({ open, title, children, onClose, onBack, variant = "she
   return createPortal(<dialog ref={ref} className={`surface surface-${variant} ${open ? "" : "surface-leaving"}`}
     aria-labelledby={id} onCancel={(event) => { event.preventDefault(); (onBack ?? onClose)(); }}
     onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <section ref={panel} className="surface-panel">
+    <section ref={panel} className="surface-panel" onAnimationEnd={(event) => {
+      if (!open && event.target === event.currentTarget) setPresent(false);
+    }}>
       {draggable && <div className="surface-handle" aria-hidden="true" {...dragHandlers}/>}
       <header className="surface-header" {...dragHandlers}>
         {onBack && <button type="button" className="icon-button" aria-label={t("back")} onClick={onBack}><ArrowLeft size={20}/></button>}

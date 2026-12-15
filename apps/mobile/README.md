@@ -4,6 +4,17 @@ Android companion for an online PI Desktop. The desktop owns history, execution,
 approvals, model settings and image generation. MirrorCoding authenticates and
 pairs devices and relays their connections; it does not execute agents.
 
+## Phone UI acceptance
+
+From this package run `node test/phone-flow.mjs` with Playwright and Chromium.
+Set `PI_TEST_PLAYWRIGHT` to the installed module path if it is outside the package.
+Set `PI_TEST_BROWSER=webkit` to use WebKit.
+
+The local Vite test entry renders the real screens with sample desktop data.
+It checks filtering, review and reply, model changes, reading position,
+Activity width and sheet dismissal. Screenshots go to `.artifacts/phone/`.
+The test entry is separate from the application build.
+
 ## Development
 
 Requires the repository's Node version, pnpm, JDK 21 and Android SDK 36.

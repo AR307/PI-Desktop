@@ -1,3 +1,10 @@
+## Unreleased - Pi Mobile
+
+- See requests and progress in the session list and keep the latest reply
+  above the keyboard. Typing folds the review panel without discarding answers.
+- Return to the filtered list with a shared title transition or instant
+  navigation when reduced motion is enabled.
+
 ## Unreleased - Composer screenshots and selection context menu
 
 - Dismiss floating quote actions on right-click without clearing selected text.
