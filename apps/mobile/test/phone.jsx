@@ -22,7 +22,7 @@ const messages = [
   { role: "user", content: "好，先改这两个页面。" },
   { role: "assistant", content: "导航已经调整好了。接下来会用窄屏检查长标题和代码块。\n\n```sh\npnpm --filter @pi-desktop/mobile test --run\n```" },
 ].map((message, index) => ({ id: String(index), status: "completed", ...message }));
-const approval = { id: "test", kind: "tool", title: "运行移动端测试", summary: "检查会话导航和消息布局。", allowedDecisions: ["deny", "allow-once"] };
+const approval = { id: "test", kind: "tool", title: "运行移动端测试", summary: "检查会话导航和消息布局。", allowedDecisions: ["deny", "allow-once", "allow-session"] };
 const items = sessions.map((session, i) => ({
   kind: i ? "completed" : "approval", key: session.id, desktopDeviceId: String(i % 2), desktopName: directories[i % 2].device.name,
   sessionId: session.id, sessionTitle: session.title, preview: i === 1 ? "mobile/".repeat(60) : "检查会话导航和消息布局。",

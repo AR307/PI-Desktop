@@ -10,6 +10,7 @@ import { CompactionDivider, DelegationCard, Message } from "../features/transcri
 import { HistorySyncNotice } from "../features/transcript/HistorySyncNotice";
 import { PendingDock } from "../features/actions/PendingActions";
 import { Composer, QueueBar } from "../features/composer/Composer";
+import { PermissionSheet, permissionLabel } from "../features/session-config/PermissionSheet";
 import { SessionConfigSheet } from "../features/session-config/SessionConfigSheet";
 
 const NO_MESSAGES: never[] = [];
@@ -40,6 +41,7 @@ export function ConversationScreen({ controller, desktopId, sessionId, directory
   const draftKey = controller.draftKey(sessionId);
   const [draft, setDraftState] = useState(controller.drafts.get(draftKey) ?? "");
   const [files, setFilesState] = useState<PickedAttachment[]>(controller.files.get(draftKey) ?? []);
+  const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [configPanel, setConfigPanel] = useState<"mode" | "model">();
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [following, setFollowing] = useState(true);
@@ -136,6 +138,7 @@ export function ConversationScreen({ controller, desktopId, sessionId, directory
   const modelLabel = session?.modelId ? `${session.modelId}${session.groupName ? ` · ${session.groupName}` : ""}` : t("chooseModel");
   const connectionLabel = t(connection === "connected" ? "statusOnline" : connection === "connecting" ? "connecting" : connection === "reconnecting" ? "reconnecting" : "statusOffline");
   const offline = ready && connection !== "connected";
+  const permissionDisabled = offline || configuring || session?.capabilities.canPrompt === false || session?.configuration?.canConfigure === false;
 
   return <section className={`conversation ${className}`} aria-label={title}>
     <header className="conversation-header">
@@ -148,6 +151,7 @@ export function ConversationScreen({ controller, desktopId, sessionId, directory
     {offline && <div className="connection-strip" role="status">{connectionLabel}{connection === "error" && <button type="button" onClick={() => void controller.reconnect(desktopId)}><RotateCw size={12}/>{t("retry")}</button>}</div>}
     {ready && syncError && <HistorySyncNotice error={syncError} connected={connection === "connected"} retry={() => controller.retryHistorySync()}/>}
     <div className="conversation-controls">
+      <button type="button" className="config-chip permission-chip" aria-label={t("permissionLevel")} onClick={() => setPermissionsOpen(true)} disabled={!session || permissionDisabled}>{session ? t(permissionLabel[session.permissionMode]) : t("permissionLevel")}<ChevronDown size={13}/></button>
       <button type="button" className="config-chip" onClick={() => setConfigPanel("mode")} disabled={!session || configuring}><Settings2 size={14}/>{modeLabel}<ChevronDown size={13}/></button>
       <button type="button" className="config-chip model-chip" onClick={() => setConfigPanel("model")} disabled={!session || configuring}>
         <span>{modelLabel}{session?.configuration?.next.ultra && session?.taskMode !== "image" ? " · Ultra" : ""}</span><ChevronDown size={13}/>
@@ -178,6 +182,7 @@ export function ConversationScreen({ controller, desktopId, sessionId, directory
       <Composer controller={controller} draft={draft} setDraft={setDraft} files={files} setFiles={setFiles}
         onFocus={() => setFoldedRequest(requestId)} onSent={() => { follow.current = true; setFollowing(true); scrollToEnd(); }}/>
     </div>
+    {session && <PermissionSheet open={permissionsOpen} close={() => setPermissionsOpen(false)} controller={controller} current={session.permissionMode} disabled={permissionDisabled}/>}
     <SessionConfigSheet open={Boolean(configPanel)} panel={configPanel ?? "mode"} close={() => setConfigPanel(undefined)} controller={controller} view={{ snapshot, catalog, configuring }}/>
   </section>;
 }

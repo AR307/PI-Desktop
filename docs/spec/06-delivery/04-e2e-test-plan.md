@@ -16,7 +16,9 @@
 
 Run `node test/phone-flow.mjs` from `apps/mobile` with Playwright available.
 Filter by computer and session, open a request, type a multiline draft in a
-short viewport, reopen the review, approve and send. Switch models, read
+short viewport using Enter, reopen the review, choose among Deny, Allow once
+and Always allow, then press Send and check for one message. Apply each
+permission level and verify the returned chip. Switch models, read
 earlier messages and jump back to the tail. Return to the same search, check
 long Activity text, then dismiss pairing by dragging. Verify light, dark,
 reduced motion, Chinese and English layouts. The fixture replaces the desktop

@@ -56,7 +56,12 @@ try {
     const input = ui(".composer textarea");
     await input.focus();
     await page.setViewportSize({ width: 360, height: 402 });
-    await input.fill("先检查两处布局\n再继续");
+    const before = await ui(".message-user").count();
+    await input.fill("先检查两处布局");
+    await input.press("Enter");
+    await page.keyboard.insertText("再继续");
+    assert.equal(await input.inputValue(), "先检查两处布局\n再继续");
+    assert.equal(await ui(".message-user").count(), before);
     await ui(".pending-dock-body").waitFor({ state: "hidden" });
     await page.waitForFunction(() => window.innerHeight === 402 && document.querySelector(".conversation").clientHeight === 402);
     await atTail();
@@ -66,14 +71,30 @@ try {
     await shot("reply");
     await page.setViewportSize({ width, height });
     await ui(".pending-dock-header").tap();
-    await ui(".pending-dock .button-primary").tap();
+    const decisions = ui(".pending-dock-body button");
+    assert.equal(await decisions.count(), 3);
+    const grant = width === 430 ? "allow-once" : width === 320 ? "deny" : "allow-session";
+    await decisions.nth(["deny", "allow-once", "allow-session"].indexOf(grant)).tap();
     await ui(".pending-dock").waitFor({ state: "hidden" });
-    await page.getByText("allow-once", { exact: true }).waitFor();
+    await page.getByText(grant, { exact: true }).waitFor();
     assert.equal(await input.inputValue(), "先检查两处布局\n再继续");
     await ui(".send-button").tap();
     await ui(".message-user").filter({ hasText: "再继续" }).waitFor();
     assert.equal(await input.inputValue(), "");
 
+    assert.equal(await ui(".message-user").count(), before + 1);
+    const chip = ui(".permission-chip");
+    for (const option of [1, 2, 0]) {
+      await chip.tap();
+      const choice = page.getByRole("radio").nth(option);
+      await choice.tap();
+      assert.equal(await choice.getAttribute("aria-checked"), "true");
+      const label = await choice.locator("strong").innerText();
+      if (option === 1) await shot("permissions");
+      await ui(".surface-footer .button-primary").tap();
+      await ui("dialog").waitFor({ state: "hidden" });
+      assert.equal((await chip.innerText()).trim(), label);
+    }
     await ui(".model-chip").tap();
     await ui(".model-row").first().waitFor();
     await shot("models");

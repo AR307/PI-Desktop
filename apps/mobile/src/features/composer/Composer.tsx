@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUp, ChevronDown, ChevronUp, Paperclip, Send, Square, X } from "lucide-react";
 import type { MobileController } from "../../state/controller";
@@ -50,23 +50,22 @@ export function Composer({ controller, draft, setDraft, files, setFiles, onFocus
     element.style.height = "auto";
     if (draft) element.style.height = `${element.scrollHeight}px`;
   }, [draft]);
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
     const text = draft.trim();
     if (!text && !files.length) return;
     if (await controller.send(text, files)) { setDraft(""); setFiles([]); onSent(); }
   };
   const status = [t(running ? "working" : "inherited"), snapshot?.queuedTurns.length ? `${t("queued")} ${snapshot.queuedTurns.length}` : ""].filter(Boolean).join(" · ");
-  return <form className="composer" onSubmit={(event) => void submit(event)}>
+  return <div className="composer">
     {uncertainMessageId && <div className="composer-notice" role="status"><p>{t("pendingSend")}</p><button type="button" disabled={connection !== "connected"} onClick={() => void controller.allowRetry()}>{t("allowRetry")}</button></div>}
     {files.length > 0 && <div className="composer-attachments">{files.map((file) => <span key={file.id}><span>{file.name}</span><button type="button" className="icon-button" aria-label={t("removeAttachment")} onClick={() => setFiles(files.filter((entry) => entry.id !== file.id))}><X size={14}/></button></span>)}</div>}
     <div className="composer-actions">
       <button className="icon-button" type="button" aria-label={t("attach")} disabled={busy || readOnly} onClick={() => void controller.action(async () => { const picked = await pickAttachments(Boolean(imageMode)); setFiles([...files, ...picked]); })}><Paperclip size={19}/></button>
-      <textarea ref={input} onFocus={onFocus} aria-label={t(imageMode ? "imagePrompt" : "prompt")} placeholder={t(readOnly ? "readOnly" : imageMode ? "imagePrompt" : "prompt")} value={draft} rows={1}
+      <textarea ref={input} enterKeyHint="enter" onFocus={onFocus} aria-label={t(imageMode ? "imagePrompt" : "prompt")} placeholder={t(readOnly ? "readOnly" : imageMode ? "imagePrompt" : "prompt")} value={draft} rows={1}
         onChange={(event) => setDraft(event.target.value)} disabled={busy || Boolean(uncertainMessageId) || readOnly}/>
       {running && <button type="button" className="stop-button" aria-label={t("stop")} disabled={connection !== "connected"} onClick={() => void controller.stop()}><Square size={14} fill="currentColor"/></button>}
-      <button type="submit" className="send-button" aria-label={t("send")} disabled={busy || connection !== "connected" || readOnly || (!draft.trim() && files.length === 0) || Boolean(uncertainMessageId) || imageRunning}><ArrowUp size={20}/></button>
+      <button type="button" className="send-button" onClick={() => void submit()} aria-label={t("send")} disabled={busy || connection !== "connected" || readOnly || (!draft.trim() && files.length === 0) || Boolean(uncertainMessageId) || imageRunning}><ArrowUp size={20}/></button>
     </div>
     <span className={`composer-mode ${running ? "working" : ""}`}>{status}</span>
-  </form>;
+  </div>;
 }

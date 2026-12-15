@@ -1,3 +1,12 @@
+## 2026-12-15 - Mobile permission and messaging controls
+
+- Paired owners can grant a tool for the session. The mobile peer writes
+  the selected permission through the desktop host without changing models.
+  Enter adds a line; Send is explicit.
+- Reused the desktop background publisher from 1b78270ac. Android registers
+  with MC after consent, deduplicates live and FCM notifications, and opens
+  the shared conversation on tap. See apps/mobile/README.md for setup.
+
 ## 2026-12-15 - Pi Mobile conversation handoff
 
 - Android now uses the same proof-sheet layout as the MirrorCoding PWA.

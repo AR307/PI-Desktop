@@ -7,6 +7,9 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import com.google.firebase.FirebaseApp;
+import com.google.firebase.messaging.FirebaseMessaging;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
@@ -48,10 +51,13 @@ public class MobileNotificationsPlugin extends Plugin {
     private volatile boolean keepAliveWanted = false;
     private volatile String keepAliveTitle = "PI Mobile";
     private volatile String keepAliveBody = "";
-    private volatile boolean visible = true;
+    static volatile boolean visible;
+    private final Runnable tokenChanged = () -> notifyListeners("pushTokenChanged", new JSObject());
 
     @Override
     public void load() {
+        visible = true;
+        PiMessagingService.tokenChanged = tokenChanged;
         createChannels("Needs your action", "Task results", "Background connection");
         if (getActivity() != null) deliverTap(getActivity().getIntent());
     }
@@ -77,6 +83,8 @@ public class MobileNotificationsPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        visible = false;
+        if (PiMessagingService.tokenChanged == tokenChanged) PiMessagingService.tokenChanged = null;
         stopKeepAlive();
     }
 
@@ -185,6 +193,14 @@ public class MobileNotificationsPlugin extends Plugin {
         );
         String text = call.getString("publicText");
         if (text != null && !text.isEmpty()) publicText = text;
+        SharedPreferences.Editor prefs = PiMessagingService.settings(getContext()).edit().putString("publicText", publicText);
+        JSObject bodies = call.getObject("bodies");
+        if (bodies != null) {
+            for (String kind : new String[]{"approval", "input", "completed", "failed"}) {
+                prefs.putString("body." + kind, bodies.optString(kind, publicText));
+            }
+        }
+        prefs.apply();
         call.resolve();
     }
 
@@ -202,29 +218,78 @@ public class MobileNotificationsPlugin extends Plugin {
             call.resolve();
             return;
         }
-        boolean urgent = "attention".equals(call.getString("channel"));
+        try {
+            post(getContext(), tag, desktopId, sessionId, call.getString("attentionId", ""),
+                call.getLong("when", System.currentTimeMillis()), "attention".equals(call.getString("channel")),
+                call.getString("title", ""), call.getString("body", ""), call.getString("subtitle"), publicText);
+            call.resolve();
+        } catch (SecurityException error) {
+            call.reject("notifications_not_permitted", error);
+        }
+    }
+
+    @PluginMethod
+    public void bindPush(PluginCall call) {
+        Context context = getContext();
+        JSObject reply = new JSObject();
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            call.resolve(reply);
+            return;
+        }
+        SharedPreferences prefs = PiMessagingService.settings(context);
+        String device = call.getString("deviceId", "");
+        boolean enabled = !device.isEmpty() && call.getBoolean("enabled", false) && "granted".equals(permission());
+        if (!enabled || !device.equals(prefs.getString("deviceId", ""))) {
+            NotificationManager manager = context.getSystemService(NotificationManager.class);
+            for (android.service.notification.StatusBarNotification item : manager.getActiveNotifications()) {
+                if (item.getId() == SESSION_NOTIFICATION_ID) manager.cancel(item.getTag(), item.getId());
+            }
+        }
+        prefs.edit().putString("deviceId", enabled ? device : "")
+            .putBoolean("needsAction", call.getBoolean("needsAction", false))
+            .putBoolean("failed", call.getBoolean("failed", false))
+            .putBoolean("completed", call.getBoolean("completed", false)).apply();
+        FirebaseMessaging.getInstance().setAutoInitEnabled(enabled);
+        reply.put("configured", true);
+        if (!enabled) {
+            call.resolve(reply);
+            return;
+        }
+        FirebaseMessaging.getInstance().getToken().addOnCompleteListener(task -> {
+            if (!task.isSuccessful()) {
+                call.reject("push_registration_unavailable");
+                return;
+            }
+            reply.put("token", task.getResult());
+            call.resolve(reply);
+        });
+    }
+
+    /** The live relay and FCM can report the same event in either order. */
+    static synchronized void post(Context context, String tag, String desktopId, String sessionId,
+            String event, long when, boolean urgent, String title, String body, String subtitle, String publicText) {
+        SharedPreferences prefs = PiMessagingService.settings(context);
+        if (event.equals(prefs.getString(tag, null)) || when < prefs.getLong("time:" + tag, 0)) return;
         String channel = urgent ? CHANNEL_ATTENTION : CHANNEL_RESULTS;
-        Intent open = new Intent(getContext(), MainActivity.class)
+        Intent open = new Intent(context, MainActivity.class)
             .setAction(ACTION_OPEN_SESSION)
             .putExtra(EXTRA_DESKTOP, desktopId)
             .putExtra(EXTRA_SESSION, sessionId)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent content = PendingIntent.getActivity(getContext(), tag.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification redacted = new NotificationCompat.Builder(getContext(), channel)
+        PendingIntent content = PendingIntent.getActivity(context, tag.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification redacted = new NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_pi)
-            .setContentTitle(getContext().getString(R.string.app_name))
+            .setContentTitle(context.getString(R.string.app_name))
             .setContentText(publicText)
             .build();
-        String body = call.getString("body", "");
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(getContext(), channel);
-        String subtitle = call.getString("subtitle");
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, channel);
         if (subtitle != null && !subtitle.isEmpty()) builder.setSubText(subtitle);
         Notification notification = builder
             .setSmallIcon(R.drawable.ic_stat_pi)
-            .setContentTitle(call.getString("title", ""))
+            .setContentTitle(title)
             .setContentText(body)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
-            .setWhen(call.getLong("when", System.currentTimeMillis()))
+            .setWhen(when)
             .setShowWhen(true)
             .setAutoCancel(true)
             .setOnlyAlertOnce(false)
@@ -234,12 +299,8 @@ public class MobileNotificationsPlugin extends Plugin {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(redacted)
             .build();
-        try {
-            NotificationManagerCompat.from(getContext()).notify(tag, SESSION_NOTIFICATION_ID, notification);
-            call.resolve();
-        } catch (SecurityException error) {
-            call.reject("notifications_not_permitted", error);
-        }
+        NotificationManagerCompat.from(context).notify(tag, SESSION_NOTIFICATION_ID, notification);
+        prefs.edit().putString(tag, event).putLong("time:" + tag, when).apply();
     }
 
     @PluginMethod

@@ -1,5 +1,17 @@
 # ADR: Session attention notifications for the Android companion
 
+## Amendment (2026-12-15): Android FCM
+
+This supersedes points 5 and 6 for Firebase-enabled installations. The
+desktop reuses the scoped background publisher from 1b78270ac, independent
+of live peers. MC binds an Android installation to its current mobile login,
+rechecks membership and subscription before dispatch, and sends an FCM
+HTTP v1 data message. MC stores the registration token; neither the provider
+nor MC receives tool text or conversation content via this path. The receiver
+uses local strings, lock-screen redaction and the normal tap route. An
+unconfigured build keeps its relay and local notifications. PWA delivery
+continues over Web Push.
+
 - Date: 2026-10-14
 - Status: Accepted by the implementation request
 - Related: `mobile-companion-relay.md`, `mobile-account-sync-offline-history.md`,

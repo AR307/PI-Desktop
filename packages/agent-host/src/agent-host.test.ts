@@ -959,6 +959,19 @@ describe("AgentHost approvals and inputs", () => {
     expect(host.pendingApprovals("s1")).toEqual([]);
   });
 
+  it("allows a paired owner to grant one tool for the session without changing remote policy", async () => {
+    const { host, approvals } = build();
+    host.ingest(envelope("s1", "rt_1", { type: "agent_start" }));
+    host.ingest(envelope("s1", "rt_1", permission()));
+    const mobile: Principal = { subject: "mobile:phone", roles: ["owner"], pairedDevice: true };
+    const response = { approvalId: "req_1", decision: "allow-session" as const, context: { requestId: "mobile" } };
+    await expect(host.respondApproval(approver, response)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(host.pendingApprovals("s1")[0]?.allowedDecisions).toEqual(["allow-once", "deny"]);
+    await host.respondApproval(mobile, response);
+    expect(approvals.tool).toEqual([{ requestId: "req_1", decision: "allow-session" }]);
+    expect(host.pendingApprovals("s1")).toEqual([]);
+  });
+
   it("raises approvals with the local vocabulary and settles them once", async () => {
     const { host, approvals, received } = build();
     host.ingest(envelope("s1", "rt_1", { type: "agent_start" }));

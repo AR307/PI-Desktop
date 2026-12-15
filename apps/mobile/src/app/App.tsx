@@ -69,7 +69,8 @@ export function App({ controller }: { controller: MobileController }) {
   useEffect(() => {
     const sync = (language: string) => {
       document.documentElement.lang = language.startsWith("zh") ? "zh-CN" : "en";
-      void controller.notifications.configure({ attention: t("channelAttention"), results: t("channelResults"), background: t("channelBackground"), publicText: t("notificationPublicText") });
+      void controller.notifications.configure({ attention: t("channelAttention"), results: t("channelResults"), background: t("channelBackground"), publicText: t("notificationPublicText"),
+        bodies: { approval: t("attentionApprovalBody"), input: t("attentionInputBody"), completed: t("attentionCompletedBody"), failed: t("attentionFailedBody") } });
     };
     sync(i18n.language);
     i18n.on("languageChanged", sync);

@@ -34,6 +34,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = { enabl
 export type AttentionRoute = { desktopId: string; sessionId: string };
 export type AttentionNotification = {
   tag: string;
+  attentionId: string;
   channel: "attention" | "results";
   title: string;
   body: string;
@@ -140,7 +141,7 @@ export class AttentionCenter {
         const text = this.env.format(item);
         this.presented.set(tag, item.kind);
         try {
-          await this.env.presenter.show({ tag, channel: attentionCategory(item.kind) === "needsAction" ? "attention" : "results", ...text,
+          await this.env.presenter.show({ tag, attentionId: item.attentionId, channel: attentionCategory(item.kind) === "needsAction" ? "attention" : "results", ...text,
             ...(desktopName ? { subtitle: desktopName } : {}), route: { desktopId, sessionId: session.id }, when: Date.parse(item.occurredAt) || this.now() });
         } catch (error) { this.env.report(error); }
       }
@@ -155,7 +156,8 @@ export class AttentionCenter {
     for (const item of items) item.read = true;
     if (this.toastItem && items.includes(this.toastItem)) this.toastItem = undefined;
     const tag = sessionTag(desktopId, sessionId);
-    if (this.presented.delete(tag)) await this.clearNotification(tag);
+    this.presented.delete(tag);
+    await this.clearNotification(tag);
     if (items.length) { this.entries = [...this.entries]; this.changed(); await this.persist(items); }
   }
   async markAllRead() {

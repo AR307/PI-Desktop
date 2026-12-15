@@ -32,7 +32,7 @@ describe("attention delivery on the phone", () => {
     await center.receive("desk", session(), attention("approval:a1", "approval", { title: "Run npm test" }), "Workstation");
     await center.receive("desk", session(), attention("approval:a1", "approval", { title: "Run npm test" }), "Workstation");
     expect(shown).toHaveLength(1);
-    expect(shown[0]).toMatchObject({ tag: "session:desk:s1", channel: "attention", route: { desktopId: "desk", sessionId: "s1" }, body: "Run npm test" });
+    expect(shown[0]).toMatchObject({ tag: "session:desk:s1", attentionId: "approval:a1", channel: "attention", route: { desktopId: "desk", sessionId: "s1" }, body: "Run npm test" });
     expect(center.unread).toBe(1);
     expect(saved[0]).toMatchObject({ desktopName: "Workstation", sessionKey: JSON.stringify(["account", "desk", "s1"]) });
   });
