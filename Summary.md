@@ -1,3 +1,10 @@
+## 2026-12-15 - Desktop and Android 0.25.0-beta.3.mc.3
+
+- Pair Windows and macOS with Android versionCode 11 for session-scoped
+  approvals, persistent permission selection and background publication.
+- Android uses explicit Send and the new phone layout. FCM delivery
+  requires the matching gateway registration and delivery worker.
+
 ## 2026-12-15 - Mobile permission and messaging controls
 
 - Paired owners can grant a tool for the session. The mobile peer writes
