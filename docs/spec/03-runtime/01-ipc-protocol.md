@@ -60,6 +60,7 @@ Principles:
 | `menu` | Allowlisted application-menu commands and native editing/window actions |
 | `notification` | Durable inbox list/read/clear, new/activated events, and native-notification sound cues |
 | `stats` | Completed-turn token history (host RPC; dashboard is plugin-owned) |
+| `voice` | Main-window-only model installation, local microphone and offline draft transcription |
 | `voice/live` | App-owned real-time calls, secret-free status/settings DTOs, and per-call media ports |
 
 ## 3. Channel Conventions
@@ -2787,6 +2788,16 @@ done and total for that phase, and the bytes when they are known. A long upload
 of many resource objects is therefore not an interface with nothing to show.
 Background polls report nothing, since only the manual path has a caller
 watching.
+
+### Offline dictation
+
+Under `pi-desktop/voice/`, `getModels` returns `DictationModel[]` without
+cache paths. `downloadModel({ modelId })` resolves true on installation,
+false on cancellation; `cancelDownload({ modelId })` aborts the transfer.
+`event/modelProgress` carries fractional progress or a finished event to
+refresh the catalog. `start` takes voice settings, `event/stateChanged`
+reports capture state, `stop` returns the local result, and `cancel` discards
+the recording. The composer consumes only its own stop result.
 
 ## 16. Live Voice API
 

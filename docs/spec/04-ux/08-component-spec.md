@@ -471,10 +471,10 @@ expanded sidebar shows a global `Pinned` section when pins exist, followed by
 path-less history under `Sessions` and retained project tabs under `Projects`; the
 collapsed state is an icon rail. Retained tabs are renderer presentation state,
 not additional host workspaces.
-The sidebar body is reserved for Pinned, Sessions, and Projects; the footer exposes the
-Plugins and Scheduled destinations beside Settings. Scheduled uses a clock
-action with a localized accessible name and active state. Projects is managed
-through Settings → Project archive.
+The expanded footer places a manual daily check-in beside Settings when a
+MirrorCoding account is connected. The sidebar, subscription popover and
+Account settings share the same daily status and wallet. A claim disables
+repeat actions for that day. Refresh and usage never trigger a claim.
 
 Section-level create and sort controls stay visually quiet at rest and reveal
 when the owning Sessions or Projects toolbar is hovered or keyboard-focused.
@@ -3836,13 +3836,16 @@ reasoning-level control.
   unknown/custom models without an explicit override, disabled image input, and
   oversized images use the existing canonical `@<path>` file-tool fallback.
   There are no visual previews in MVP.
-- No voice-to-draft input. The opt-in Live Voice path below is separate from
-  the Composer draft and does not restore the hidden Dictation entry.
+- Local chat has an offline dictation microphone beside the screenshot action.
+  First use opens a model list. Installing a model selects it without opening
+  the microphone. A subsequent click records; Stop inserts editable text at
+  the end of the current draft. Cancel, silence and changing drafts do not
+  insert text. Dictation never submits the prompt. In a narrow composer the
+  mode and permission controls collapse to icons to keep Send reachable.
 
 ### 11.7.1 Live Voice preparation, compact call bar, and details
 
-Subject to the existing developer-mode and development-build gate, Live Voice
-has four presentation states:
+Live Voice is separate from offline dictation and has four presentation states:
 
 | State | Surface and allowed interaction |
 |---|---|

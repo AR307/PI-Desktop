@@ -119,6 +119,7 @@ export const IPC = {
     voiceGetDevices: "pi-desktop/voice/getDevices",
     voiceGetModels: "pi-desktop/voice/getModels",
     voiceDownloadModel: "pi-desktop/voice/downloadModel",
+    voiceCancelDownload: "pi-desktop/voice/cancelDownload",
     voiceDeleteModel: "pi-desktop/voice/deleteModel",
     voiceUpdateSettings: "pi-desktop/voice/updateSettings",
     voiceCheckPermission: "pi-desktop/voice/checkPermission",

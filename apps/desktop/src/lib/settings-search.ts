@@ -198,10 +198,12 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
   },
   {
     id: "voice",
-    labelKey: "liveVoice.title",
-    titleKey: "liveVoice.title",
+    labelKey: "settings.nav.voice",
+    titleKey: "settings.voice",
     group: "preferences",
     keywordKeys: [
+      "dictation.title",
+      "settings.voiceLocalModels",
       "liveVoice.title",
       "liveVoice.description",
       "liveVoice.enable",

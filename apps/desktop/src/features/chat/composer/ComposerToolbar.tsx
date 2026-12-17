@@ -24,6 +24,7 @@ import {
 } from "../../../components/icons";
 import { ComposerModePicker, type ComposerMode } from "./ComposerModePicker";
 import { LiveVoiceControls } from "../../voice/live/LiveVoiceControls";
+import { DictationButton } from "../../voice/DictationButton";
 import { ComputerUseIndicator } from "../../computer-use/ComputerUseIndicator";
 import { ComposerModelPicker } from "./ComposerModelPicker";
 import type { ComposerTask } from "./model";
@@ -53,6 +54,7 @@ export type ComposerToolbarProps = {
   pasting: boolean;
   pickAndAttach: () => Promise<void>;
   captureAndAttach: () => Promise<void>;
+  insertDictation?: (text: string) => void;
   configureActiveSession: AppState["configureActiveSession"];
   showToast: AppState["showToast"];
   modelMenu: ModelMenuController;
@@ -102,6 +104,7 @@ export function ComposerToolbar({
   pasting,
   pickAndAttach,
   captureAndAttach,
+  insertDictation,
   configureActiveSession,
   showToast,
   modelMenu,
@@ -161,8 +164,13 @@ export function ComposerToolbar({
         >
           <IconCamera size={15} aria-hidden="true" />
         </TooltipButton>
-        {task === "chat" && localToolsAllowed && globalComposerControlsAllowed ? <LiveVoiceControls t={t} workSessionId={workSessionId} /> : null}
-        {task === "chat" && localToolsAllowed && globalComposerControlsAllowed ? <ComputerUseIndicator sessionId={workSessionId ?? null} abort={abort} /> : null}
+        {task === "chat" && localToolsAllowed && globalComposerControlsAllowed && (
+          <>
+            {insertDictation && <DictationButton key={workSessionId} t={t} insert={insertDictation} />}
+            <LiveVoiceControls t={t} workSessionId={workSessionId} />
+            <ComputerUseIndicator sessionId={workSessionId ?? null} abort={abort} />
+          </>
+        )}
         <ComposerModePicker
           t={t}
           mode={task === "image" ? "image" : mode}

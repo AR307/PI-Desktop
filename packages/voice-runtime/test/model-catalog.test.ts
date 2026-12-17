@@ -14,7 +14,8 @@ describe("getCatalog", () => {
       expect(model.languages.length).toBeGreaterThan(0);
       expect(model.sizeBytes).toBeGreaterThan(0);
       expect(model.hfRepo).toBeTruthy();
-      expect(model.hfFilename).toBeTruthy();
+      expect(model.hfFilename).toMatch(/\.gguf$/);
+      expect(model.hfRevision).toBeTruthy();
     }
   });
 });

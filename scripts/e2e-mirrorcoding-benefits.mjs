@@ -161,6 +161,7 @@ import React from 'react'; import {createRoot} from 'react-dom/client';
 import i18n from 'i18next'; import {initReactI18next} from 'react-i18next';
 import {zhCN} from '@pi-desktop/i18n/locales/zh-CN';
 import {ComposerToolbar} from '/src/features/chat/composer/ComposerToolbar.tsx';
+import {SidebarFooter} from '/src/components/SidebarNavigation.tsx';
 import {AccountBenefitsSettings} from '/src/features/account/AccountBenefits.tsx';
 import {useMirrorCoding} from '/src/features/account/state.ts';
 import {TOOLBAR_PROPS} from '/test/helpers/composer-toolbar.mjs';
@@ -174,14 +175,14 @@ window.fixtureAccount=(signedIn,id=42)=>useMirrorCoding.setState({account:signed
 document.documentElement.dataset.theme='dark';
 const props={...TOOLBAR_PROPS,t:i18n.t.bind(i18n),contextUsage:null,modelLabel:'gpt-6-astra',thinkingLabel:'medium'};
 const view = createRoot(document.getElementById('root'));
-window.fixtureSettings = (show=true) => view.render(<div style={{height:'100vh',padding:24,display:'flex',alignItems:'flex-end'}}>{show&&<div style={{position:'absolute',top:20,left:24,maxWidth:480}}><AccountBenefitsSettings/></div>}<div className='composer-stack' style={{width:'100%'}}><div className='composer'><div style={{padding:18,color:'var(--ds-text-muted)'}}>随便问问</div><ComposerToolbar {...props}/></div></div></div>);
+window.fixtureSettings = (show=true) => view.render(<div style={{height:'100vh',padding:24,display:'flex',alignItems:'flex-end'}}><aside style={{position:'absolute',top:24,right:32,width:260}}><SidebarFooter/></aside>{show&&<div style={{position:'absolute',top:20,left:24,maxWidth:480}}><AccountBenefitsSettings/></div>}<div className='composer-stack' style={{width:'100%'}}><div className='composer'><div style={{padding:18,color:'var(--ds-text-muted)'}}>随便问问</div><ComposerToolbar {...props}/></div></div></div>);
 window.fixtureSettings(false);
 window.fixtureComposerWidth = (width, side) => view.render(
   <div className={side ? 'side-chat-pane' : ''} style={{position:'relative',width,height:500}}>
     <div className='composer-dock composer-dock-docked'>
       <div className='composer-stack'><div className='composer-shell'>
         <div className='composer-input-wrap'><div className='composer-input'>Layout test</div></div>
-        <ComposerToolbar {...props} contextUsage={TOOLBAR_PROPS.contextUsage} thinkingLevel='high' thinkingLabel='high'/>
+        <ComposerToolbar {...props} globalComposerControlsAllowed={!side} contextUsage={TOOLBAR_PROPS.contextUsage} thinkingLevel='high' thinkingLabel='high'/>
       </div></div>
     </div>
   </div>
@@ -249,12 +250,16 @@ try {
   });
   await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/benefits-test`);
   const trigger = page.locator(".mc-quota-trigger");
+  const footer = page.locator(".sidebar-footer");
+  const checkIn = footer.locator('[data-nav="check-in"]');
   const bar = page.locator("[data-testid=subscription-quota-bar]");
   const wallet = page.locator(".mc-wallet-trigger");
   const settings = page.locator(".settings-card-block");
   const walletDialog = page.getByRole("dialog", { name: "前往钱包？" });
   await page.waitForFunction(() => document.querySelector(".mc-quota-track.is-green"));
   assert.match(await wallet.textContent(), /25.00/);
+  assert.equal(await checkIn.getAttribute("aria-label", { timeout: 3000 }), "签到");
+  assert.equal(posts, 0, "the sidebar never claims a reward automatically");
   const walletBounds = await wallet.boundingBox();
   const barBounds = await trigger.boundingBox();
   assert(walletBounds.x + walletBounds.width <= barBounds.x, "wallet must be left of the subscription bar");
@@ -319,6 +324,8 @@ try {
   await dialog.getByRole("button", { name: "签到", exact: true }).click();
   await dialog.getByRole("button", { name: "今日已签到" }).waitFor();
   assert.equal(posts, 1);
+  assert.equal(await checkIn.getAttribute("aria-label"), "今日已签到");
+  assert(await checkIn.isDisabled());
   assert.match(await wallet.textContent(), /27.50/, "check-in refreshes wallet without adding subscription quota");
   assert(await dialog.getByRole("button", { name: "今日已签到" }).isDisabled());
   await page.screenshot({ path: join(artifacts, "02-subscriptions-dark.png") });
@@ -426,6 +433,7 @@ try {
   await page.evaluate(() => window.fixtureAccount(false));
   await walletDialog.waitFor({ state: "hidden" });
   await wallet.waitFor({ state: "hidden" });
+  assert.equal(await checkIn.count(), 0);
   await trigger.waitFor({ state: "hidden" });
   await dialog.waitFor({ state: "hidden" });
   await page.evaluate(() => window.fixtureAccount(true));
@@ -441,9 +449,21 @@ try {
     window.fixtureAccount(true);
     window.fixtureSettings();
   });
+  await refreshAndWait();
   await settings.getByRole("button", { name: "签到", exact: true }).click();
   await settings.getByRole("button", { name: "今日已签到" }).waitFor();
   assert.equal(posts, 2, "settings uses the same explicit check-in flow");
+  body.data.check_in.checked_in = false;
+  body.data.check_in.reward = null;
+  body.data.wallet_balance = 2500000;
+  await refreshAndWait();
+  await footer.getByRole("button", { name: "签到", exact: true }).click();
+  await footer.getByRole("button", { name: "今日已签到" }).waitFor();
+  assert.equal(posts, 3);
+  assert(await settings.getByRole("button", { name: "今日已签到" }).isDisabled());
+  assert.match(await wallet.textContent(), /27.50/);
+  await footer.screenshot({ path: join(artifacts, "sidebar-checked-in.png") });
+  findings.push("sidebar check-in immediately updates wallet and settings");
   findings.push("empty/unlimited subscriptions and Account settings check-in");
   for (const theme of ["dark", "light"]) {
     await page.evaluate(theme => (document.documentElement.dataset.theme = theme), theme);
@@ -470,7 +490,7 @@ try {
             height: bounds.height,
             modelDisplay: getComputedStyle(toolbar.querySelector('.composer-model-thinking-model')).display };
         });
-        if (layout.overlapping) {
+        if (layout.overlapping || layout.overflow > 2 || !layout.contained) {
           console.log(await page.locator('.composer-toolbar').evaluate(toolbar => [...toolbar.querySelectorAll('button')].map(button => {
             const box = button.getBoundingClientRect();
             return {class: button.className, x: box.x, y: box.y, width: box.width};

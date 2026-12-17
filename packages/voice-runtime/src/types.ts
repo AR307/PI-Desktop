@@ -57,13 +57,11 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
 export interface ModelInfo {
   id: string;
   name: string;
-  description: string;
   languages: string[];
   sizeBytes: number;
   hfRepo: string;
   hfFilename: string;
-  sha256: string;
-  supportsStreaming: boolean;
+  hfRevision: string;
   recommended: boolean;
 }
 
@@ -107,12 +105,6 @@ export interface AudioCaptureFactory {
 
 // ---- Transcription ----
 export interface TranscribeOptions {
-  language: string;
+  language?: string;
   chineseVariant?: ChineseVariant;
-}
-
-export interface TranscriptionStream {
-  feed(chunk: Float32Array): void;
-  finalize(): Promise<string>;
-  cancel(): void;
 }

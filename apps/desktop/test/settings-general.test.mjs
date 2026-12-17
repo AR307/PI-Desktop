@@ -222,7 +222,8 @@ test("settings destinations own one subject each", () => {
   // Voice owns a separate destination; no other page duplicates it.
   assert.doesNotMatch(behaviorSource, /VoiceSettingsCard|VoiceSettingsSection|voice-settings/);
   assert.match(settingsPageSource, /tab === "voice" && !tabHidden && settings && [\s\S]*?<VoiceSettingsSection/);
-  assert.match(voiceSettingsSource, /LiveVoiceSettings as VoiceSettingsSection/);
+  assert.match(voiceSettingsSource, /<DictationModels\b/);
+  assert.match(voiceSettingsSource, /<LiveVoiceSettings\b/);
   assert.doesNotMatch(voiceSettingsSource, /voiceIpc|voiceEnable|voiceMicrophone|voiceModel/);
   assert.doesNotMatch(settingsSearchSource, /settings\.voiceEnable|settings\.voiceMicrophone|settings\.voiceModel/);
   assert.match(settingsSearchSource, /liveVoice\.enable/);

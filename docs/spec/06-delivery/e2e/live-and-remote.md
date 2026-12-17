@@ -53,15 +53,27 @@
   `docs/implementation/live-voice-public-readiness.md`.
 - **Specs:** [Live Voice](../../03-runtime/live-voice.md).
 
+## E2E-OFFLINE-DICTATION
+
+- Run `node scripts/e2e-offline-dictation.mjs` against a built desktop with
+  Playwright and host-core available. Supply `PI_DICTATION_FIXTURES` (default
+  `.artifacts`) containing the installed SenseVoice Small and Whisper Tiny
+  cache directories under `offline-models/` and two 16 kHz mono signed
+  16-bit PCM fixtures: `voice-zh.pcm` ("Hello, please check this code" in
+  Mandarin) and `voice-en.pcm` ("Please check this code and show me the result").
+- The isolated desktop gets synthetic microphone input and a controlled CDN.
+  Confirm first-click selection, interrupted download, cancel, retry,
+  persistence, no recording on install, cancel without editing, offline
+  recognition into a nonempty draft, model switching, silence and English.
+
 ## E2E-LIVE-VOICE-provider-call-lifecycle
 
 - **Preconditions:** Isolated desktop profile with Live Voice enabled and one
   fixture provider binding. Use a deterministic local protocol fixture; do not
   use a real provider account or paid endpoint for automation.
-- **Steps:** Open Voice settings and confirm only Live Voice controls are
-  visible; legacy Dictation toggles, microphone selection and transcription
-  model controls are absent. Confirm the enabled Composer shows one Live
-  preparation entry without a separate Work or old Dictation microphone button.
+- **Steps:** Open Voice settings and confirm the offline model picker and
+  Live Voice controls are separate. Confirm the enabled Composer shows one Live
+  preparation entry beside the offline microphone without a separate Work button.
   Bind/select a fixture account for each supported adapter profile. In Settings
   → Shortcuts, customize the Live Voice toggle and use it to start then end a
   fixture call. Cancel a pending startup
@@ -73,7 +85,7 @@
   microphone, a changed active binding, a provider credential removal, renderer
   hide/reload, and a rejected playback gesture.
 - **Expected:** Live is off by default; persisted Dictation settings remain
-  unchanged but are not exposed in the UI; only the selected Provider ID is used;
+  unchanged by Live Voice edits; only the selected Provider ID is used;
   secrets do not enter Renderer;
   no Agent, MCP, shell or file action runs; mute gates new input immediately;
   cancellation stops late media; the transcript is not persisted; every end

@@ -383,6 +383,21 @@ export type VoiceInputSettings = {
   modelId: string;
 };
 
+/** Renderer view of a local dictation model. Cache paths stay in Main. */
+export type DictationModel = {
+  id: string;
+  name: string;
+  sizeBytes: number;
+  recommended: boolean;
+  installed: boolean;
+  failed: boolean;
+  progress?: number;
+};
+
+export type DictationDownloadEvent = { modelId: string } & (
+  { progress: number; finished?: false } | { finished: true }
+);
+
 export type LinkOpenTarget = "workpanel" | "external";
 
 export type ContextUsageDisplay = "remaining" | "used";

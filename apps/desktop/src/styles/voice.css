@@ -11,6 +11,67 @@
   50% { opacity: 0.6; }
 }
 
+.dictation-control,
+.dictation-active,
+.dictation-meter,
+.dictation-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm);
+}
+
+.dictation-active {
+  white-space: nowrap;
+  background: var(--ds-bg-hover);
+  border-radius: var(--radius-full);
+  padding-inline: 6px 2px;
+}
+
+.dictation-meter > span {
+  width: 4px;
+  height: 18px;
+  border-radius: var(--radius-full);
+  background: var(--ds-error);
+  transition: transform 70ms linear;
+}
+
+.dictation-active .dictation-stop,
+.dictation-note[role="alert"] {
+  color: var(--ds-error);
+}
+
+.dictation-popup {
+  padding: 14px;
+}
+
+.dictation-popup .settings-card-block {
+  margin-bottom: 0;
+}
+
+.dictation-popup .settings-row {
+  padding: 10px 12px;
+}
+
+.dictation-selected,
+.dictation-recommended {
+  color: var(--ds-accent);
+}
+
+.dictation-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--text-sm);
+  padding: 10px 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dictation-meter > span { transition: none; }
+  .dictation-active .voice-spinner { animation: none; }
+}
+
 .voice-spinner {
   width: 14px;
   height: 14px;

@@ -20,22 +20,16 @@ export async function* downloadModel(
   const targetPath = path.join(targetDir, info.hfFilename);
   const partPath = `${targetPath}.part`;
 
-  // Dynamic import of @huggingface/hub
   const { downloadFile } = await import("@huggingface/hub");
-
   const blob = await downloadFile({
     repo: info.hfRepo,
     path: info.hfFilename,
+    revision: info.hfRevision,
+    xet: false,
+    fetch: (input, init) => fetch(input, { ...init, signal }),
   });
-
-  // In Node the hub SDK returns a Response-like object, not a Blob.
-  const response = blob as unknown as Response;
-
-  if (!response || !response.body) {
-    throw new Error(`Failed to download model: no response body`);
-  }
-
-  const contentLength = Number(response.headers.get("content-length") || info.sizeBytes);
+  if (!blob) throw new Error("Voice model unavailable");
+  const contentLength = blob.size;
   let received = 0;
 
   const { createWriteStream } = await import("node:fs");
@@ -63,7 +57,7 @@ export async function* downloadModel(
     writer.once("close", () => resolve());
   });
 
-  const reader = response.body.getReader();
+  const reader = blob.stream().getReader();
 
   try {
     while (true) {
@@ -75,7 +69,9 @@ export async function* downloadModel(
       const { done, value } = await Promise.race([reader.read(), streamFailure]);
       if (done) break;
 
-      writer.write(Buffer.from(value));
+      if (!writer.write(value)) {
+        await Promise.race([new Promise<void>((resolve) => writer.once("drain", resolve)), streamFailure]);
+      }
       received += value.byteLength;
       yield contentLength > 0 ? received / contentLength : 0;
     }
@@ -87,6 +83,8 @@ export async function* downloadModel(
     if (streamError) throw streamError;
 
     await writerClosed;
+    signal?.throwIfAborted();
+    if (received !== contentLength) throw new Error("Incomplete voice model download");
     await rename(partPath, targetPath);
     yield 1;
   } catch (error) {

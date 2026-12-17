@@ -1,3 +1,9 @@
+## Unreleased - Desktop check-in and offline dictation
+
+- Check in beside Settings and see the wallet and daily status update together.
+- Install a local speech model from the composer microphone or Settings →
+  Voice. Stop recording to add editable text to the draft without sending it.
+
 ## Unreleased - Pi Mobile
 
 - See requests and progress in the session list and keep the latest reply

@@ -134,18 +134,10 @@ class PvRecorderCapture implements AudioCapture {
 
   cancel(): void {
     this.stopping = true;
-    try {
-      if (this.recorder?.isRecording) this.recorder.stop();
-    } catch {
-      // Best-effort
-    }
-    try {
-      this.recorder?.release();
-    } catch {
-      // Best-effort
-    }
-    this.recorder = null;
     this.frames = [];
+    // PvRecorder.read() may already have queued a native read. The normal stop
+    // path waits for that read before releasing its handle.
+    if (this.recorder) void this.stop().catch(() => console.warn("Failed to stop dictation capture"));
   }
 
   private async readFrames(
