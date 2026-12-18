@@ -1,6 +1,7 @@
 ## Desktop manual check-in and offline dictation
 
 - Release 0.25.0-beta.3.mc.4 targets Windows x64 and macOS arm64/x64; no Android package is included.
+- Keep the composer-slot test baseline aligned with the always-visible offline dictation control.
 
 - Sidebar, Account settings and the composer share one MirrorCoding benefits
   subscription. Only a user action requests check-in.
