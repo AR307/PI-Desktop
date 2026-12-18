@@ -1,5 +1,6 @@
 import { sidebarModuleVisible } from "@pi-desktop/shared";
 import { useTranslation } from "react-i18next";
+import { SidebarCheckIn } from "../features/account/SidebarCheckIn";
 import { useUpdateState } from "../hooks/use-update-state";
 import { api } from "../lib/api";
 import { usePluginBrowseState } from "../features/plugins/browse-state";
@@ -147,6 +148,7 @@ export function SidebarFooter() {
         <span>{t("nav.settings")}</span>
       </button>
 
+      <SidebarCheckIn />
       {showBuildVersion && (
         <TooltipButton
           type="button"

@@ -1,3 +1,15 @@
+## Desktop manual check-in and offline dictation
+
+- Release 0.25.0-beta.3.mc.4 targets Windows x64 and macOS arm64/x64; no Android package is included.
+- Keep the composer-slot test baseline aligned with the always-visible offline dictation control.
+
+- Sidebar, Account settings and the composer share one MirrorCoding benefits
+  subscription. Only a user action requests check-in.
+- The local chat microphone and Voice settings use the same model picker.
+  Main owns the microphone lease and model cache; voice-runtime downloads
+  GGUF weights and transcribes 16 kHz audio locally. Only the originating
+  draft receives the result. Live Voice remains a separate call path.
+
 ## 2026-12-15 - Desktop and Android 0.25.0-beta.3.mc.3
 
 - Pair Windows and macOS with Android versionCode 11 for session-scoped

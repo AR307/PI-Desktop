@@ -66,7 +66,7 @@ the page underneath keeps its state.
   1. **Appearance / 外观** — Lucide `Palette` (theme, language, type, chrome)
   2. **Conversation / 对话** — Lucide `MessageSquare` (transcript presentation and composer input)
   3. **Shortcuts / 快捷键** — Lucide `Keyboard` (keyboard shortcuts)
-  4. **Voice / 语音** — Lucide `Mic` (Live Voice enablement and provider bindings)
+  4. **Voice / 语音** — Lucide `Mic` (offline dictation models and Live Voice)
   5. **Behavior / 行为** — Lucide `SlidersHorizontal` (session defaults, execution, computer use)
   6. **Models / 模型** — Lucide `Bot` (providers and default model)
   7. **Instructions / 指令** — Lucide `FileText` (global and project instruction files)
@@ -520,7 +520,7 @@ a usage tab.
   reachable in every build without developer mode. Its enable card keeps the
   explanation behind the heading's help mark and the Model configuration link
   on the card's heading line, so no control floats between the rows. Disabled
-  Live Voice has no Composer voice or work icon; enabling it reveals one
+  Live Voice has no Composer call or work icon; enabling it reveals one
   preparation entry, never auto-starts a call, and never grants work access.
 - Bind an existing compatible provider account, choose the exact next-call
   binding, and configure its model, voice, and explicit Realtime profile where
@@ -539,9 +539,10 @@ a usage tab.
   preparation, not to the Settings enable switch. Context sharing is a separate
   unchecked, transient next-call choice. Settings copy distinguishes the
   default voice-only call from explicitly authorized work requests.
-- Legacy Dictation and Host Speech settings remain hidden and their stored
-  values retain their meaning. No new persisted preference, IPC, provider
-  fallback, or permission rule is introduced. See
+- Offline dictation lists model names, sizes, recommendation and current
+  selection above Live Voice. Download, cancel, retry and select use the same
+  control as the Composer. Choosing a model saves `voice.modelId` and enables
+  local dictation without changing Live Voice or Host Speech. See
   [Live Voice](../03-runtime/live-voice.md) and
   [Live Work](../03-runtime/live-work-session.md).
 

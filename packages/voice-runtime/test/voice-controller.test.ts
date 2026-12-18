@@ -95,6 +95,29 @@ describe("VoiceController", () => {
     await expect(controller.start()).rejects.toThrow("Cannot start from phase");
   });
 
+  it("records another message after a completed turn", async () => {
+    await controller.start();
+    await controller.stop();
+    await controller.start();
+    expect(controller.state.phase).toBe("listening");
+  });
+
+  it("cancelling during model load never opens the microphone", async () => {
+    const start = controller.start();
+    controller.cancel();
+    await start;
+    expect(factory.create).not.toHaveBeenCalled();
+    expect(controller.state.phase).toBe("idle");
+  });
+
+  it("discarded audio cannot publish a late transcript into another session", async () => {
+    await controller.start();
+    const stopped = controller.stop();
+    controller.cancel();
+    await expect(stopped).rejects.toMatchObject({ name: "AbortError" });
+    expect(controller.state.phase).toBe("idle");
+  });
+
   it("dispose prevents further use", async () => {
     controller.dispose();
     await expect(controller.start()).rejects.toThrow("disposed");

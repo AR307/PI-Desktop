@@ -12,7 +12,6 @@ export type {
   AudioCapture,
   AudioCaptureFactory,
   TranscribeOptions,
-  TranscriptionStream,
 } from "./types.js";
 export { DEFAULT_VOICE_SETTINGS } from "./types.js";
 

@@ -31,6 +31,7 @@ export const TOOLBAR_PROPS = {
   pasting: false,
   pickAndAttach: idle,
   captureAndAttach: idle,
+  insertDictation: noop,
   configureActiveSession: idle,
   showToast: noop,
   modelMenu: {

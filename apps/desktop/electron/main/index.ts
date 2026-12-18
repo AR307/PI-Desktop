@@ -1160,17 +1160,19 @@ app.on("browser-window-created", (_event, window) => {
     const contentsId = window.webContents.id;
     foregroundCacheWarming.observeWindow(window);
     window.on("hide", () => {
+      voiceService.cancel();
       void liveCallService.endForWebContents(contentsId, "window-hidden");
     });
     window.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => {
+      if (isMainFrame && !_inPlace) voiceService.cancel();
       if (isMainFrame) void liveCallService.endForWebContents(contentsId, "window-navigated", true);
     });
-    window.webContents.once("render-process-gone", () => {
+      const onRendererGone = () => {
+      voiceService.cancel();
       void liveCallService.endForWebContents(contentsId, "renderer-gone", true);
-    });
-    window.webContents.once("destroyed", () => {
-      void liveCallService.endForWebContents(contentsId, "renderer-gone", true);
-    });
+      };
+      window.webContents.once("render-process-gone", onRendererGone);
+      window.webContents.once("destroyed", onRendererGone);
   });
 });
 void app.whenReady().then(() => {

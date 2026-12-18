@@ -3,7 +3,7 @@ import type { TFunction } from "i18next";
 import type { GlobalPermissionMode, Mode } from "@pi-desktop/shared";
 import { AnchoredMenu } from "../../../components/settings/AnchoredMenu";
 import { TooltipButton } from "../../../components/ui";
-import { IconCheck, IconChevronDown } from "../../../components/icons";
+import { IconCheck, IconChevronDown, IconHelp, IconPencil, IconZap } from "../../../components/icons";
 import { PERMISSION_MODE_I18N_KEYS } from "../../../lib/permission-mode-labels";
 
 /** Controlled permission UI shared by conversations and task drafts. */
@@ -19,6 +19,8 @@ export function ComposerPermissionPicker({t, mode, composerPermissionMode,
   onCloseOtherMenus: () => void;
   onSelect: (mode: GlobalPermissionMode) => void | Promise<void>;
 }) {
+  const PermissionIcon = composerPermissionMode === "auto" ? IconZap
+    : composerPermissionMode === "accept-edits" ? IconPencil : IconHelp;
   return (
         <AnchoredMenu
           className="composer-permission"
@@ -39,7 +41,7 @@ export function ComposerPermissionPicker({t, mode, composerPermissionMode,
                   ? `${t("chat.permissionMode")} · ${t("goal.autoWarning")}`
                   : mode === "plan" && composerPermissionMode === "auto"
                     ? `${t("chat.permissionMode")} · ${t("plan.autoWarning")}`
-                    : t("chat.permissionMode")
+                    : `${t("chat.permissionMode")} · ${t(PERMISSION_MODE_I18N_KEYS[composerPermissionMode])}`
               }
               ariaLabel={
                 mode === "goal"
@@ -56,6 +58,7 @@ export function ComposerPermissionPicker({t, mode, composerPermissionMode,
                 setPermissionOpen((open) => !open);
               }}
             >
+              <PermissionIcon className="compact-permission-icon" size={15} aria-hidden />
               <span className="text-sm">
                 {t(PERMISSION_MODE_I18N_KEYS[composerPermissionMode])}
               </span>

@@ -184,6 +184,33 @@
     color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
+.footer-settings,
+.footer-check-in {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.footer-check-in {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 7px;
+  height: 30px;
+  border-radius: var(--radius-md);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.footer-check-in:not(:disabled):hover {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.footer-check-in.is-claimed {
+  color: var(--ds-accent);
+}
+
 .footer-settings:hover {
   background: var(--ds-bg-hover);
   color: var(--ds-text-primary);

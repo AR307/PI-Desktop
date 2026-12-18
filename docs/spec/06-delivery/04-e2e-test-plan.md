@@ -890,8 +890,10 @@ increment and production update publication require later service validation.
 - Authorize a fixture account, inspect the real composer bar before the model
   picker, hover for percentage, open all active subscriptions and verify
   quota/expiry/reset/groups. Expired entries are omitted. Closed bar has no text.
-- Click daily check-in once; show the day's wallet reward and disable repeat
-  action. Wallet balance refreshes; subscription quota remains separate. Repeated main calls share
+- Confirm no automatic check-in. Claim manually from the footer beside Settings,
+  the subscription popup and Account settings on separate fixture days. Each
+  claim refreshes the wallet and disables all three controls. Subscription
+  quota remains separate. Repeated main calls share
   pending work; an account switch cannot redirect a queued check-in.
 - Change finite usage through green/yellow/red, exercise no plans/unlimited,
   and force 401 refresh, permission denial, unavailable server and network

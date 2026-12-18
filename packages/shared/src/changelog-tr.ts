@@ -3,8 +3,10 @@ import type { ChangelogEntry } from "./changelog.js";
 export const trEntries: ChangelogEntry[] = [
   {
     version: "0.25.0",
-    date: "2026-12-10",
+    date: "2026-12-18",
     highlights: [
+      "Ayarlar'ın yanındaki kenar çubuğundan günlük giriş yapın; cüzdan bakiyesi ve günlük giriş durumu birlikte yenilenir.",
+      "Çevrimdışı konuşma modelini bir kez indirin, ardından metni oluşturucuya dikte edin. Ses cihazda kalır ve dökümü göndermeden önce düzenleyebilirsiniz.",
       "MirrorCoding model seçici, seçilen modelin grup sayfasını yeniden açar; düşünme düzeyi, Ultra, Fast ve Claude önbellek süresi aynı yerdedir.",
       "Grup kartları önbellek oranını, çıktı hızını, ilk token gecikmesini ve son 60 dakikanın kompakt kullanılabilirlik çubuğunu gösterir.",
       "Computer use artık Windows'ta UI Automation ile çalışıyor; erişilebilirlik eylemi sunmayan denetimlerde gerçek fare ve klavye girdisine geçiyor.",

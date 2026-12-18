@@ -3,8 +3,10 @@ import type { ChangelogEntry } from "./changelog.js";
 export const zhCNEntries: ChangelogEntry[] = [
   {
     version: "0.25.0",
-    date: "2026-12-10",
+    date: "2026-12-18",
     highlights: [
+      "在侧栏“设置”旁手动签到，钱包余额和当日状态会同步更新。",
+      "下载离线语音模型后即可在本机听写；录音留在本机，识别结果可编辑后再发送。",
       "优化 MirrorCoding 模型选择：再次打开时回到当前模型的分组页，在同一处调整思维强度、Ultra、Fast 和 Claude 缓存时长。",
       "分组卡片展示缓存率、输出速度、首字时间和最近 60 分钟的细条可用性图。",
       "电脑操作现已支持 Windows：通过 UI Automation 操作应用，控件不提供无障碍操作时改用真实的鼠标和键盘输入。",

@@ -14,12 +14,13 @@ import { parseProbe, probed, propsProbe, slotMounts, slotSsr } from "./helpers/s
  */
 
 /** The toolbar's own controls below, by label. */
-// Live Voice's idle entry is conditional on the feature setting and therefore
-// is not a permanent host slot in this disabled-by-default fixture.
+// Offline Dictation is an always-visible host control. Live Voice's idle entry
+// is conditional on the feature setting and is not permanent in this fixture.
 // Every label-driven trigger states its control and its current value.
 const HOST_LEFT = [
   "chat.addFiles",
   "chat.screenshot",
+  "dictation.title",
   "settings.mode: settings.modeAgent",
   "chat.permissionMode",
 ];

@@ -13,7 +13,7 @@ export function AccountBenefitsPanel({
   refresh,
 }: {
   state: MirrorCodingBenefitsState;
-  refresh(checkIn?: boolean): Promise<void>;
+  refresh: ReturnType<typeof useAccountBenefits>["refresh"];
 }) {
   const { t, i18n } = useTranslation();
   const data = state.data;

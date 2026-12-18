@@ -45,6 +45,31 @@
   min-width: 0;
 }
 
+.composer-permission .compact-permission-icon {
+  display: none;
+}
+
+.composer-toolbar:has(.dictation-active, .live-voice-control) {
+  flex-wrap: wrap;
+}
+
+@container composer-stack (max-width: 480px) {
+  .composer-toolbar:has(.mc-account-balances, .dictation-active) .composer-permission .mode-chip {
+    width: 28px;
+    justify-content: center;
+    padding: 0 !important;
+  }
+
+  .composer-toolbar:has(.mc-account-balances, .dictation-active) .composer-permission .mode-chip > :not(.compact-permission-icon),
+  .composer-mode-chip-caret {
+    display: none;
+  }
+
+  .composer-toolbar:has(.mc-account-balances, .dictation-active) .compact-permission-icon {
+    display: inline-block;
+  }
+}
+
 @container composer-stack (max-width: 560px) {
   .composer-toolbar .mc-quota-trigger {
     width: 44px;
@@ -108,6 +133,17 @@
 /* The signed-in quota bar also shares the narrow composer row. Keep every
  * action reachable instead of shrinking flex groups over one another. */
 @container composer-stack (max-width: 400px) {
+  .composer-toolbar .mc-account-balances .mc-quota-trigger {
+    width: 28px;
+    min-width: 28px;
+    padding-inline: 3px;
+  }
+
+  .composer-toolbar .composer-model-thinking-chip {
+    max-width: 28px;
+    flex-basis: 28px;
+  }
+
   .composer-mode-chip {
     width: 28px;
     min-width: 28px;

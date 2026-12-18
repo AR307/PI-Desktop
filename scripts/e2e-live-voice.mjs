@@ -58,14 +58,15 @@ const waitIdle = () => waitFor(async () => {
     ? widget.evaluate(`!document.querySelector('${ACTIVE_CALL_BAR}')`)
     : true;
 }, 12_000, "Live call media and Composer controls released");
-const navVoice = () => desktop.clickText("Live voice", ".settings-nav-label");
+const navVoice = () => desktop.clickText("Voice", ".settings-nav-label");
 const openSettings = async () => {
+  await desktop.evaluate("window.__PI_DESKTOP__?.skipStartupOverlays()");
   await desktop.clickSelector('[data-nav="settings"]');
   await waitFor(() => desktop.evaluate("!!document.querySelector('.settings-nav')"), 10_000, "Settings navigation");
   await navVoice();
   await waitFor(() => desktop.evaluate("!!document.querySelector('.live-voice-settings')"), 10_000, "Live Voice settings");
 };
-const backToChat = () => desktop.clickSelector('[data-nav="back-to-app"]');
+const backToChat = () => desktop.clickSelector('[data-nav="close-settings"]');
 const startCall = async () => {
   const previousCallId = (await status()).call?.callId;
   await desktop.clickSelector(".live-voice-control button");
@@ -97,7 +98,10 @@ const openRealtimePicker = () => desktop.click(`
 try {
   await host.start();
   await host.call("workspace.set", { path: project });
-  await host.call("settings.set", { language: "en", developerMode: false, proxy: { mode: "direct" }, voice: legacyVoice });
+  await host.call("settings.set", {
+    language: "en", developerMode: false, proxy: { mode: "direct" }, voice: legacyVoice,
+    mirrorCodingWelcomeCompleted: true, onboardingDismissed: true,
+  });
   const created = await host.call("providers.create", {
     name: "Local Live Voice fixture",
     vendorKey: "openai",
@@ -127,7 +131,7 @@ try {
   pass("ordinary users can reach Voice settings without starting capture");
 
   await desktop.input(".settings-search", "Live voice");
-  await waitFor(() => desktop.evaluate("[...document.querySelectorAll('.settings-nav-label')].some(el => el.textContent.trim() === 'Live voice')"), 5_000, "Voice search match");
+  await waitFor(() => desktop.evaluate("[...document.querySelectorAll('.settings-nav-label')].some(el => el.textContent.trim() === 'Voice')"), 5_000, "Voice search match");
   await navVoice();
   await desktop.input(".settings-search", "");
   await openRealtimePicker();

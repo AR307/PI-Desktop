@@ -183,20 +183,24 @@ from a control among its rows. Call errors distinguish missing authentication,
 account access denial, unsupported protocol, network/rate limits and microphone
 failures without displaying provider response content or credentials.
 
-The Voice settings destination exposes only Live Voice: users can bind an
+The Live Voice section in Voice settings lets users bind an
 existing compatible Provider, choose the next-call binding, and set model, voice
 and Realtime profile. An account card with no bound provider shows only its
 picker; the next-call, model, voice and profile rows appear with the binding
 rather than as empty disabled controls. A currently active binding cannot be
 rewritten while its call is running. Turning Live Voice off ends the call.
 Provider credentials stay in the existing Provider/secret or VendorOAuth
-systems. Legacy local Dictation
-settings and its Composer entry are hidden; existing `voice` values and the
-underlying Dictation capability remain unchanged and are not deleted or rewritten
-by the UI. Old settings with no `liveVoice` value read as disabled with no
-bindings.
+systems. Old settings with no `liveVoice` value read as disabled with no bindings.
 
-When the hidden local Dictation capability loads an STT model, it releases the
+Offline dictation uses `voice`, not a Live Voice provider. Users install a
+catalog GGUF into the profile's `voice-models` cache via Hugging Face Hub.
+Interrupted transfers leave no usable model. The microphone is opened only
+on a subsequent recording action. Local capture supplies mono 16 kHz PCM to
+transcribe-cpp, with language detection for multilingual input. Audio stays
+in memory on this device. Cancel, main-window hide/reload and composer teardown
+release capture and discard pending text.
+
+When local Dictation loads an STT model, it releases the
 model after ten minutes in a terminal phase without a new recording. Starting a
 recording cancels a pending unload; a later recording lazily reloads the model
 from its on-disk cache. This changes idle memory use and the first-recording

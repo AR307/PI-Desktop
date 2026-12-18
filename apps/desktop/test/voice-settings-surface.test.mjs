@@ -4,7 +4,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 
-test("Voice settings render Live Voice only and preserve legacy settings", async (t) => {
+test("Voice settings expose offline models alongside Live Voice without rewriting old preferences", async (t) => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
   Object.defineProperty(globalThis, "window", {
     configurable: true,
@@ -59,6 +59,7 @@ test("Voice settings render Live Voice only and preserve legacy settings", async
 
   assert.match(html, /liveVoice\.title/);
   assert.match(html, /liveVoice\.enable/);
+  assert.match(html, /dictation\.title/);
   for (const legacyLabel of [
     "settings.voiceEnable",
     "settings.voiceMicrophone",
@@ -73,7 +74,7 @@ test("Voice settings render Live Voice only and preserve legacy settings", async
   assert.equal(savedPatch, undefined);
 });
 
-test("Composer keeps Live Voice and no longer mounts local Dictation controls", async () => {
+test("Composer offers local dictation separately from Live Voice", async () => {
   const composer = await readFile(
     new URL("../src/components/Composer.tsx", import.meta.url),
     "utf8",
@@ -83,8 +84,8 @@ test("Composer keeps Live Voice and no longer mounts local Dictation controls", 
     "utf8",
   );
 
-  assert.match(composer, /useVoiceInput/);
-  assert.doesNotMatch(composer, /VoiceOverlay|voiceEnabled/);
+  assert.match(composer, /insertDictation=/);
+  assert.doesNotMatch(composer, /import\.meta\.env\.DEV && !!settings\?\.voice/);
   assert.match(toolbar, /<LiveVoiceControls\b/);
-  assert.doesNotMatch(toolbar, /VoiceMicButton|voicePhase|onVoiceToggle|onVoiceCancel/);
+  assert.match(toolbar, /<DictationButton\b/);
 });

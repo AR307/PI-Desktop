@@ -38,8 +38,8 @@ function responseFrom(chunks, { failAfter } = {}) {
     },
   });
   return {
-    headers: { get: () => String(total) },
-    body,
+    size: total,
+    stream: () => body,
   };
 }
 
@@ -83,8 +83,8 @@ test("an unwritable .part path surfaces a download failure instead of crashing t
   const dir = await tmpDir(t);
   let sourceCancelled = false;
   setBehavior(() => ({
-    headers: { get: () => "3" },
-    body: new ReadableStream({
+    size: 3,
+    stream: () => new ReadableStream({
       start(controller) {
         controller.enqueue(new Uint8Array([1, 2, 3]));
       },
@@ -102,4 +102,24 @@ test("an unwritable .part path surfaces a download failure instead of crashing t
   assert.equal(sourceCancelled, true, "a write failure cancels the open response body");
   const entries = await readdir(dir);
   assert.deepEqual(entries, ["ggml-small-q8_0.bin.part"], "final path never created");
+});
+
+test("cancel midway and retry the same model without reusing incomplete audio weights", async (t) => {
+  const dir = await tmpDir(t);
+  const controller = new AbortController();
+  setBehavior(() => responseFrom([[1, 2, 3], [4, 5, 6]]));
+  const first = downloadModel(MODEL, dir, controller.signal);
+  assert.equal((await first.next()).value, 0.5);
+  controller.abort();
+  await assert.rejects(first.next(), { name: "AbortError" });
+  assert.deepEqual(await readdir(dir), []);
+  assert.equal(await consume(downloadModel(MODEL, dir)), 1);
+  assert.deepEqual([...(await readFile(join(dir, MODEL.hfFilename)))], [1, 2, 3, 4, 5, 6]);
+});
+
+test("a truncated stream is not offered as an installed model", async (t) => {
+  const dir = await tmpDir(t);
+  setBehavior(() => ({ ...responseFrom([[1, 2]]), size: 5 }));
+  await assert.rejects(consume(downloadModel(MODEL, dir)), /Incomplete voice model/);
+  assert.deepEqual(await readdir(dir), []);
 });

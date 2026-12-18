@@ -5,7 +5,9 @@
  * means zero import overhead at startup.
  */
 
-import { BrowserWindow } from "electron";
+import type { BrowserWindow } from "electron";
+import { IPC } from "@pi-desktop/shared/protocol";
+import type { DictationModel } from "@pi-desktop/shared";
 import { randomUUID } from "node:crypto";
 import { onConfirmedQuit } from "./bootstrap/confirmed-quit";
 import { PvRecorderBackend, checkMicrophonePermission, requestMicrophonePermission } from "./audio-backend";
@@ -13,7 +15,6 @@ import { pinUnpackedTranscribeLibrary } from "./transcribe-native-library";
 import type {
   AudioCaptureFactory,
   AudioInputDevice,
-  ModelState,
   VoiceResult,
   VoiceSettings,
   VoiceState,
@@ -24,11 +25,7 @@ type VoiceControllerT = import("@pi-desktop/voice-runtime").VoiceController;
 type TranscriptionEngineT = import("@pi-desktop/voice-runtime").TranscriptionEngine;
 type ModelManagerT = import("@pi-desktop/voice-runtime").ModelManager;
 
-// The recommended whisper-large-v3-turbo weights alone hold ~1.5 GiB of
-// main-process memory once loaded, and transcription buffers sit on top of
-// that. Unloading after a quiet spell keeps an idle app from pinning that
-// memory forever (issue #1528); the model reloads from disk in a few seconds
-// on the next recording.
+// Release native weights after a quiet spell (issue #1528).
 const MODEL_IDLE_UNLOAD_MS = 10 * 60 * 1000;
 
 // Phases in which no recording or transcription can be in flight, so the
@@ -44,6 +41,9 @@ export class VoiceService {
   private disposed = false;
   private releaseMicrophoneLease: (() => void) | null = null;
   private modelIdleUnloadTimer: NodeJS.Timeout | null = null;
+  private initializing?: Promise<void>;
+  private download?: { modelId: string; controller: AbortController };
+  private pendingStart?: AbortController;
 
   constructor(
     private readonly modelCacheDir: string,
@@ -74,8 +74,13 @@ export class VoiceService {
   // ---- Lazy initialization ----
 
   private async ensureRuntime(): Promise<void> {
+    if (this.disposed) throw new Error("VoiceService is disposed");
     if (this.controller) return;
+    this.initializing ??= this.initialize().finally(() => { this.initializing = undefined; });
+    await this.initializing;
+  }
 
+  private async initialize(): Promise<void> {
     // Must run before ModelManager first imports transcribe-cpp's loader.
     await pinUnpackedTranscribeLibrary();
 
@@ -85,6 +90,7 @@ export class VoiceService {
       ModelManager,
     } = await import("@pi-desktop/voice-runtime");
 
+    if (this.disposed) throw new Error("VoiceService is disposed");
     this.modelManager = new ModelManager(this.modelCacheDir);
     this.engine = new TranscriptionEngine(this.modelManager);
     this.controller = new VoiceController(
@@ -95,7 +101,7 @@ export class VoiceService {
 
     // Forward state changes to renderer
     this.controller.on("stateChange", (state: VoiceState) => {
-      this.sendToRenderer("voice:stateChanged", state);
+      this.sendToRenderer(IPC.event.voiceStateChanged, state);
       if (TERMINAL_VOICE_PHASES.has(state.phase)) {
         this.releaseCurrentMicrophoneLease();
         this.scheduleModelIdleUnload();
@@ -136,8 +142,11 @@ export class VoiceService {
   // ---- Recording lifecycle ----
 
   async start(overrides?: Partial<VoiceSettings>): Promise<void> {
-    if (this.disposed) throw new Error("VoiceService is disposed");
-
+    if (this.pendingStart || !TERMINAL_VOICE_PHASES.has(this.getState().phase)) {
+      throw new Error("Dictation already active");
+    }
+    const start = new AbortController();
+    this.pendingStart = start;
     this.cancelModelIdleUnload();
 
     try {
@@ -146,7 +155,7 @@ export class VoiceService {
       }
 
       await this.ensureRuntime();
-      this.releaseCurrentMicrophoneLease();
+      if (start.signal.aborted) return;
       this.releaseMicrophoneLease = this.acquireMicrophoneLease(randomUUID());
       await this.controller!.start();
     } catch (error) {
@@ -155,19 +164,18 @@ export class VoiceService {
       // emitting stateChange; do not strand the pending idle unload.
       this.scheduleModelIdleUnload();
       throw error;
+    } finally {
+      this.pendingStart = undefined;
     }
   }
 
   async stop(): Promise<VoiceResult> {
     if (!this.controller) throw new Error("Voice not started");
-    try {
-      return await this.controller.stop();
-    } finally {
-      this.releaseCurrentMicrophoneLease();
-    }
+    return this.controller.stop();
   }
 
   cancel(): void {
+    this.pendingStart?.abort();
     this.controller?.cancel();
     this.releaseCurrentMicrophoneLease();
     // Cancelling from an idle phase emits no stateChange, so schedule here
@@ -193,16 +201,39 @@ export class VoiceService {
 
   // ---- Models ----
 
-  getModels(): ModelState[] {
-    return this.modelManager?.getAllStates() ?? [];
+  async getModels(): Promise<DictationModel[]> {
+    await this.ensureRuntime();
+    return this.modelManager!.getAllStates().map(({ info, status, downloadProgress, localPath }) => ({
+      id: info.id, name: info.name, sizeBytes: info.sizeBytes, recommended: info.recommended,
+      installed: !!localPath && status !== "error",
+      failed: status === "error",
+      progress: status === "downloading" ? downloadProgress : undefined,
+    }));
   }
 
-  async downloadModel(modelId: string): Promise<void> {
+  async downloadModel(modelId: string): Promise<boolean> {
     await this.ensureRuntime();
-    const gen = this.modelManager!.download(modelId);
-    for await (const progress of gen) {
-      this.sendToRenderer("voice:modelProgress", { modelId, progress });
+    if (this.download) throw new Error("Voice model download in progress");
+    const controller = new AbortController();
+    this.download = { modelId, controller };
+    let percent = 0;
+    this.sendToRenderer(IPC.event.voiceModelProgress, { modelId, progress: 0 });
+    try {
+      for await (const progress of this.modelManager!.download(modelId, controller.signal)) {
+        const current = Math.min(99, Math.floor(progress * 100));
+        if (current === percent) continue;
+        percent = current;
+        this.sendToRenderer(IPC.event.voiceModelProgress, { modelId, progress: percent / 100 });
+      }
+      return !controller.signal.aborted;
+    } finally {
+      this.download = undefined;
+      this.sendToRenderer(IPC.event.voiceModelProgress, { modelId, finished: true });
     }
+  }
+
+  cancelDownload(modelId: string): void {
+    if (this.download?.modelId === modelId) this.download.controller.abort();
   }
 
   async deleteModel(modelId: string): Promise<void> {
@@ -225,6 +256,8 @@ export class VoiceService {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.pendingStart?.abort();
+    this.download?.controller.abort();
     this.cancelModelIdleUnload();
     this.controller?.dispose();
     this.releaseCurrentMicrophoneLease();

@@ -1,38 +1,13 @@
 import { EventEmitter } from "node:events";
-import { PcmChunker } from "./pcm-chunker.js";
-import { convertFrames } from "./pcm-utils.js";
-import { TranscriptionEngine } from "./transcription-engine.js";
-import type {
-  AudioCapture,
-  AudioCaptureFactory,
-  TranscribeOptions,
-  TranscriptionStream,
-  VoiceResult,
-  VoiceSettings,
-  VoiceState,
-} from "./types.js";
+import type { TranscriptionEngine } from "./transcription-engine.js";
+import type { AudioCapture, AudioCaptureFactory, VoiceResult, VoiceSettings, VoiceState } from "./types.js";
 
-const INITIAL_STATE: VoiceState = {
-  phase: "idle",
-  durationSeconds: 0,
-  volumeLevel: 0,
-};
+const idle: VoiceState = { phase: "idle", durationSeconds: 0, volumeLevel: 0 };
 
-/**
- * Manages the full voice input lifecycle:
- * prepare → start → listen → stop → transcribe → result.
- *
- * Events:
- * - "stateChange" (state: VoiceState)
- * - "error" (error: Error)
- */
 export class VoiceController extends EventEmitter {
-  private _state: VoiceState = { ...INITIAL_STATE };
+  private _state = idle;
   private capture: AudioCapture | null = null;
-  private stream: TranscriptionStream | null = null;
-  private allFrames: Int16Array[] = [];
-  private chunker: PcmChunker | null = null;
-  private abort: AbortController | null = null;
+  private abort?: AbortController;
   private startedAt = 0;
   private disposed = false;
 
@@ -48,189 +23,92 @@ export class VoiceController extends EventEmitter {
     return this._state;
   }
 
-  /** Pre-load the model for faster first recording. */
-  async prepare(): Promise<void> {
+  async prepare(signal?: AbortSignal): Promise<void> {
     if (this.disposed) return;
-
-    const settings = this.getSettings();
-    if (!settings.modelId) {
-      throw new Error("No model selected");
-    }
-
-    this.setState({ phase: "preparing", durationSeconds: 0, volumeLevel: 0 });
-
+    const { modelId } = this.getSettings();
+    if (!modelId) throw new Error("No model selected");
+    this.setState({ ...idle, phase: "preparing" });
     try {
-      await this.engine.modelManager.ensureLoaded(settings.modelId);
-      this.setState({ phase: "ready", durationSeconds: 0, volumeLevel: 0 });
+      await this.engine.modelManager.ensureLoaded(modelId, signal);
+      if (!signal?.aborted && !this.disposed) this.setState({ ...idle, phase: "ready" });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.setState({ phase: "error", durationSeconds: 0, volumeLevel: 0, error: message });
-      throw error;
+      if (signal?.aborted) return;
+      this.fail(error);
     }
   }
 
-  /** Start recording. Auto-prepares the model if needed. */
   async start(): Promise<void> {
     if (this.disposed) throw new Error("Controller is disposed");
-
-    const { phase } = this._state;
-    if (phase !== "idle" && phase !== "ready") {
+    const { phase } = this.state;
+    if (!["idle", "ready", "done", "error"].includes(phase)) {
       throw new Error(`Cannot start from phase: ${phase}`);
     }
-
     const settings = this.getSettings();
-    if (!settings.modelId) throw new Error("No model selected");
-
     this.abort = new AbortController();
-
-    // Prepare model if not ready
-    if (phase !== "ready") {
-      await this.prepare();
-    }
-
-    this.setState({ phase: "starting", durationSeconds: 0, volumeLevel: 0 });
-
+    const { signal } = this.abort;
+    await this.prepare(signal);
+    if (signal.aborted) return;
+    this.setState({ ...idle, phase: "starting" });
     try {
-      // Set up streaming transcription if supported
-      const transcribeOpts: TranscribeOptions = {
-        language: settings.languages[0] ?? "en",
-        chineseVariant: settings.chineseVariant,
-      };
-      this.stream = this.engine.createStream(transcribeOpts);
-
-      // Set up PCM chunker for streaming
-      this.chunker = new PcmChunker((chunk) => {
-        this.stream?.feed(chunk);
-      });
-
-      // Reset frame collection
-      this.allFrames = [];
-
-      // Create and start capture
-      this.capture = this.captureFactory.create(settings.deviceId);
-      this.capture.onFrame((frame) => {
-        if (this._state.phase !== "listening") return;
-
-        // Collect Int16 frame for batch fallback
-        this.allFrames.push(frame);
-
-        // Feed to streaming chunker
-        this.chunker?.push(frame);
-
-        // Compute volume from Int16 samples
+      const capture = this.captureFactory.create(settings.deviceId);
+      this.capture = capture;
+      capture.onFrame((frame) => {
+        if (signal.aborted || this.state.phase !== "listening") return;
+        const durationSeconds = (performance.now() - this.startedAt) / 1000;
+        if (durationSeconds - this.state.durationSeconds < 0.06) return;
         let sum = 0;
-        for (let i = 0; i < frame.length; i++) {
-          const v = (frame[i] ?? 0) / 32_768;
-          sum += v * v;
-        }
-        const rms = frame.length > 0 ? Math.sqrt(sum / frame.length) : 0;
-
-        // Update volume and duration
-        const elapsed = (performance.now() - this.startedAt) / 1000;
-        this.setState({
-          ...this._state,
-          phase: "listening",
-          durationSeconds: elapsed,
-          volumeLevel: rms,
-        });
-        this.emit("volumeLevel", rms);
+        for (const sample of frame) sum += (sample / 32768) ** 2;
+        const volumeLevel = frame.length ? Math.sqrt(sum / frame.length) : 0;
+        this.setState({ phase: "listening", durationSeconds, volumeLevel });
+        this.emit("volumeLevel", volumeLevel);
       });
-
-      await this.capture.start();
+      await capture.start();
+      if (signal.aborted) {
+        if (capture.isActive) capture.cancel();
+        return;
+      }
       this.startedAt = performance.now();
-      this.setState({ phase: "listening", durationSeconds: 0, volumeLevel: 0 });
+      this.setState({ ...idle, phase: "listening" });
     } catch (error) {
-      this.cleanup();
-      const message = error instanceof Error ? error.message : String(error);
-      this.setState({ phase: "error", durationSeconds: 0, volumeLevel: 0, error: message });
-      throw error;
+      if (!signal.aborted) this.fail(error);
     }
   }
 
-  /** Stop recording and transcribe the captured audio. */
   async stop(): Promise<VoiceResult> {
-    if (this._state.phase !== "listening") {
-      throw new Error(`Cannot stop from phase: ${this._state.phase}`);
+    if (this.state.phase !== "listening" || !this.capture || !this.abort) {
+      throw new Error(`Cannot stop from phase: ${this.state.phase}`);
     }
-
+    const { signal } = this.abort;
     const settings = this.getSettings();
     const speechSeconds = (performance.now() - this.startedAt) / 1000;
-
-    this.setState({ ...this._state, phase: "transcribing" });
-
+    this.setState({ ...idle, phase: "transcribing", durationSeconds: speechSeconds });
     try {
-      // Stop capture
-      if (this.capture) {
-        await this.capture.stop();
-      }
-
-      // Flush remaining chunks
-      this.chunker?.flush();
-
-      const transcribeStart = performance.now();
-      let text: string;
-
-      if (this.stream) {
-        // Streaming path: finalize the stream
-        try {
-          text = await this.stream.finalize();
-        } catch {
-          // Streaming failed, fall back to batch
-          text = await this.batchTranscribe(settings);
-        }
-      } else {
-        // Batch path
-        text = await this.batchTranscribe(settings);
-      }
-
-      const transcribeSeconds = (performance.now() - transcribeStart) / 1000;
-
-      const result: VoiceResult = {
-        text,
-        speechSeconds,
-        transcribeSeconds,
-        language: settings.languages[0] ?? "en",
-      };
-
-      this.setState({
-        phase: "done",
-        durationSeconds: speechSeconds,
-        volumeLevel: 0,
-        result,
-      });
-
-      this.cleanup();
+      const pcm = await this.capture.stop();
+      signal.throwIfAborted();
+      this.capture = null;
+      const started = performance.now();
+      const language = settings.languages.length === 1 ? settings.languages[0] : undefined;
+      const text = await this.engine.transcribe(pcm, { language, chineseVariant: settings.chineseVariant }, signal);
+      signal.throwIfAborted();
+      const result = { text, speechSeconds, transcribeSeconds: (performance.now() - started) / 1000, language: language ?? "auto" };
+      this.abort = undefined;
+      this.setState({ ...idle, phase: "done", durationSeconds: speechSeconds, result });
       return result;
     } catch (error) {
-      this.cleanup();
-      const message = error instanceof Error ? error.message : String(error);
-      this.setState({
-        phase: "error",
-        durationSeconds: speechSeconds,
-        volumeLevel: 0,
-        error: message,
-      });
-      throw error;
+      if (signal.aborted) throw signal.reason;
+      this.fail(error);
     }
   }
 
-  /** Cancel recording without transcribing. */
   cancel(): void {
-    if (this._state.phase === "idle") return;
-
-    this.setState({ phase: "cancelling", durationSeconds: 0, volumeLevel: 0 });
+    if (this.state.phase === "idle") return;
     this.abort?.abort();
-    this.stream?.cancel();
-
-    if (this.capture?.isActive) {
-      this.capture.cancel();
-    }
-
-    this.cleanup();
-    this.setState({ ...INITIAL_STATE });
+    if (this.capture?.isActive) this.capture.cancel();
+    this.capture = null;
+    this.abort = undefined;
+    this.setState(idle);
   }
 
-  /** Release all resources. */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -238,24 +116,12 @@ export class VoiceController extends EventEmitter {
     this.removeAllListeners();
   }
 
-  private async batchTranscribe(settings: VoiceSettings): Promise<string> {
-    const pcm = convertFrames(this.allFrames);
-    return this.engine.transcribe(
-      pcm,
-      {
-        language: settings.languages[0] ?? "en",
-        chineseVariant: settings.chineseVariant,
-      },
-      this.abort?.signal,
-    );
-  }
-
-  private cleanup(): void {
+  private fail(error: unknown): never {
+    if (this.capture?.isActive) this.capture.cancel();
     this.capture = null;
-    this.stream = null;
-    this.chunker = null;
-    this.allFrames = [];
-    this.abort = null;
+    this.abort = undefined;
+    this.setState({ ...idle, phase: "error", error: error instanceof Error ? error.message : String(error) });
+    throw error;
   }
 
   private setState(state: VoiceState): void {

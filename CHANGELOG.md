@@ -1,3 +1,8 @@
+## 0.25.0-beta.3.mc.4 - Desktop check-in and offline dictation
+
+- Manually check in from the sidebar beside Settings; wallet balance and daily status refresh together.
+- Download an offline speech model once, then dictate into the composer. Audio stays on-device, and the transcript remains editable before sending.
+
 ## Unreleased - Pi Mobile
 
 - See requests and progress in the session list and keep the latest reply

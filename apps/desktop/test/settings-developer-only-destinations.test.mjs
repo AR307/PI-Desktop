@@ -58,6 +58,7 @@ test("Live Voice is reachable in every build without developer mode", () => {
         .some((entry) => entry.id === "voice"));
       assert.equal(isSettingsDestinationHidden("voice", developerMode, includeDevelopmentOnly), false);
       for (const query of [
+        "dictation.title",
         "liveVoice.title",
         "liveVoice.enable",
         "liveVoice.provider",
@@ -204,7 +205,8 @@ test("settings routes, global search, and composer use build visibility", () => 
   assert.match(settingsPage, /tab === "sync" && !tabHidden && <ConfigSyncPage \/>/);
   assert.match(settingsPage, /tab === "remoteHosts" && !tabHidden && <RemoteHostsPage \/>/);
   assert.match(searchDialog, /includeDevelopmentOnly: import\.meta\.env\.DEV/);
-  assert.match(composer, /useVoiceInput/);
+  assert.match(composer, /insertDictation=/);
+  assert.match(composerToolbar, /<DictationButton\b/);
   assert.doesNotMatch(composer, /VoiceOverlay|voiceEnabled/);
   assert.match(composerToolbar, /<LiveVoiceControls\b/);
   assert.doesNotMatch(composerToolbar, /VoiceMicButton|voicePhase|onVoiceToggle|onVoiceCancel/);

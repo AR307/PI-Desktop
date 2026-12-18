@@ -1,4 +1,5 @@
 import { accountBenefitsZhCN } from "../account-benefits.js";
+import { dictationZhCN } from "../dictation.js";
 import { selectionZh } from "../selection.js";
 import { codexImportZhCN } from "../codex-import.js";
 import { mobileSyncZhCN } from "../mobile-sync.js";
@@ -8,6 +9,7 @@ import { en, type EnglishCatalog } from "../en/index.js";
 
 export const zhCN = {
   accountBenefits: accountBenefitsZhCN,
+  dictation: dictationZhCN,
   codexImport: codexImportZhCN,
   ultra: {"label":"Ultra","hint":"{{reasoning}}Workflow + Subagent","unavailable":"请选择聊天模型并启用子代理后使用 Ultra。"},
   mobileSync: mobileSyncZhCN,

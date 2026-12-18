@@ -2,7 +2,7 @@ export const PROTOCOL_VERSION = 11 as const;
 export const SCHEMA_VERSION = 37 as const;
 export const APP_ID = "net.aiuo.pi-desktop";
 export const APP_NAME = "PI-Desktop";
-export const APP_VERSION = "0.25.0-beta.3.mc.3";
+export const APP_VERSION = "0.25.0-beta.3.mc.4";
 
 export const APP_MENU_COMMANDS = [
   "newTask",
@@ -119,6 +119,7 @@ export const IPC = {
     voiceGetDevices: "pi-desktop/voice/getDevices",
     voiceGetModels: "pi-desktop/voice/getModels",
     voiceDownloadModel: "pi-desktop/voice/downloadModel",
+    voiceCancelDownload: "pi-desktop/voice/cancelDownload",
     voiceDeleteModel: "pi-desktop/voice/deleteModel",
     voiceUpdateSettings: "pi-desktop/voice/updateSettings",
     voiceCheckPermission: "pi-desktop/voice/checkPermission",

@@ -1,3 +1,4 @@
+import type { TranscribeModel } from "transcribe-cpp";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -14,7 +15,7 @@ import { findModel, getCatalog } from "./model-catalog.js";
 export class ModelManager extends EventEmitter {
   private states = new Map<string, ModelState>();
   private loadedModelId: string | null = null;
-  private loadedModel: unknown = null; // TranscribeModel instance (lazy typed)
+  private loadedModel: TranscribeModel | null = null;
 
   constructor(private readonly cacheDir: string) {
     super();
@@ -69,7 +70,7 @@ export class ModelManager extends EventEmitter {
       return;
     }
 
-    this.updateState(modelId, { status: "downloading", downloadProgress: 0 });
+    this.updateState(modelId, { status: "downloading", downloadProgress: 0, error: undefined });
 
     try {
       const { downloadModel } = await import("./model-downloader.js");
@@ -88,6 +89,10 @@ export class ModelManager extends EventEmitter {
       });
       yield 1;
     } catch (error) {
+      if (signal?.aborted) {
+        this.updateState(modelId, { status: "not-downloaded", downloadProgress: undefined });
+        return;
+      }
       const message = error instanceof Error ? error.message : String(error);
       this.updateState(modelId, {
         status: "error",
@@ -113,7 +118,7 @@ export class ModelManager extends EventEmitter {
   }
 
   /** Ensure a model is loaded into memory. Lazy-imports transcribe-cpp. */
-  async ensureLoaded(modelId: string): Promise<void> {
+  async ensureLoaded(modelId: string, signal?: AbortSignal): Promise<void> {
     if (this.loadedModelId === modelId && this.loadedModel) return;
 
     const state = this.states.get(modelId);
@@ -129,6 +134,11 @@ export class ModelManager extends EventEmitter {
     try {
       const transcribeCpp = await import("transcribe-cpp");
       const model = await transcribeCpp.TranscribeModel.load(state.localPath);
+      if (signal?.aborted) {
+        model.dispose();
+        if (this.states.get(modelId)?.status === "loading") this.updateState(modelId, { status: "downloaded" });
+        return;
+      }
       this.loadedModel = model;
       this.loadedModelId = modelId;
       this.updateState(modelId, { status: "loaded" });
@@ -140,19 +150,13 @@ export class ModelManager extends EventEmitter {
   }
 
   /** Get the loaded transcribe-cpp model instance. */
-  getLoadedModel(): unknown {
+  getLoadedModel(): TranscribeModel | null {
     return this.loadedModel;
   }
 
   /** Unload the currently loaded model to free memory. */
   unload(): void {
-    if (this.loadedModel && typeof (this.loadedModel as any).dispose === "function") {
-      try {
-        (this.loadedModel as any).dispose();
-      } catch {
-        // Best-effort cleanup
-      }
-    }
+    this.loadedModel?.dispose();
     if (this.loadedModelId) {
       const state = this.states.get(this.loadedModelId);
       if (state && state.status === "loaded") {

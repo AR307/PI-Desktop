@@ -3,8 +3,10 @@ import type { ChangelogEntry } from "./changelog.js";
 export const ptBREntries: ChangelogEntry[] = [
   {
     version: "0.25.0",
-    date: "2026-12-10",
+    date: "2026-12-18",
     highlights: [
+      "Faça o check-in manualmente na barra lateral, ao lado de Configurações; o saldo da carteira e o status diário são atualizados juntos.",
+      "Baixe um modelo de voz offline uma vez e dite no campo de mensagem. O áudio permanece no dispositivo, e a transcrição pode ser editada antes do envio.",
       "O seletor MirrorCoding reabre a página de grupos do modelo selecionado, reunindo raciocínio, Ultra, Fast e duração do cache Claude.",
       "Os cartões de grupo mostram taxa de cache, velocidade de saída, latência do primeiro token e uma faixa compacta de disponibilidade de 60 minutos.",
       "O Computer use agora funciona no Windows por meio do UI Automation e recorre a entradas reais de mouse e teclado quando um controle não oferece uma ação de acessibilidade.",
