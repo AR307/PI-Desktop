@@ -26,7 +26,9 @@ name: Release
 
 on:
   push:
-    tags: ['v*.*.*']
+    # MirrorCoding publishes reviewed drafts. A second publish would replace
+    # their assets and infer the wrong release channel from the upstream tag.
+    tags: ['v*.*.*', '!v*.mc.*']
   workflow_dispatch:
     inputs:
       sign_macos:

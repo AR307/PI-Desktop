@@ -174,6 +174,14 @@
 
 ## Release & Packaging
 
+### MirrorCoding desktop channel
+
+- **Steps**: Publish a reviewed stable draft with a tag such as
+  `v0.25.0-beta.3.mc.4`. Check for updates from the previous `mc.3` build.
+- **Expected**: No second Release run starts on tag push. The release keeps
+  its notes and assets, GitHub Latest resolves to `mc.4`, and the stable
+  updater offers that version with prereleases disabled.
+
 ## E2E-192: Linux release publishes a system-Electron ASAR asset
 
 - **Preconditions**: A `vX.Y.Z` tag matches `apps/desktop/package.json`; the

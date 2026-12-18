@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
+import { posix } from "node:path";
 import test from "node:test";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
@@ -37,7 +38,24 @@ assert.ok(releaseMatrices, "release matrix must distinguish the fork from upstre
 const forkReleaseLanes = JSON.parse(releaseMatrices[1]);
 const upstreamReleaseLanes = JSON.parse(releaseMatrices[2]);
 
-test("the fork publishes only Windows x64", () => {
+test("a reviewed MirrorCoding release stays on its selected channel after tagging", () => {
+  const push = releaseWorkflowSource.match(/^  push:\n([\s\S]*?)(?=^  workflow_dispatch:)/m);
+  assert.ok(push, "manual package builds must remain available");
+  const tags = push[1].split("tags:")[1];
+  const patterns = Array.from(tags.matchAll(/'([^']+)'/g), (match) => match[1]);
+  const triggersRelease = (tag) => patterns.reduce((included, pattern) => {
+    const exclude = pattern.startsWith("!");
+    const glob = exclude ? pattern.slice(1) : pattern;
+    return posix.matchesGlob(tag, glob) ? !exclude : included;
+  }, false);
+
+  assert.equal(triggersRelease("v0.25.0-beta.3.mc.4"), false);
+  assert.equal(triggersRelease("v0.25.0.mc.1"), false);
+  assert.equal(triggersRelease("v0.25.0-beta.3"), true);
+  assert.equal(triggersRelease("v0.25.0"), true);
+});
+
+test("the fork builds only Windows x64 in the release workflow", () => {
   assert.deepEqual(forkReleaseLanes, [{
     name: "Windows x64", os: "windows-latest", arch: "x64",
     artifact: "windows-x64", platform: "windows", dist: "dist:win",

@@ -1,3 +1,8 @@
+## MirrorCoding desktop release channel
+
+- Exclude MirrorCoding tags from automatic republishing so the reviewed
+  release keeps its selected channel, notes and packaged installers.
+
 ## Desktop manual check-in and offline dictation
 
 - Release 0.25.0-beta.3.mc.4 targets Windows x64 and macOS arm64/x64; no Android package is included.
