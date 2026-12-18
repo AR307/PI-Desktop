@@ -3,8 +3,10 @@ import type { ChangelogEntry } from "./changelog.js";
 export const koEntries: ChangelogEntry[] = [
   {
     version: "0.25.0",
-    date: "2026-12-10",
+    date: "2026-12-18",
     highlights: [
+      "사이드바 설정 옆에서 직접 출석 체크를 하세요. 지갑 잔액과 오늘의 출석 상태가 함께 갱신됩니다.",
+      "오프라인 음성 모델을 한 번 다운로드한 뒤 입력창에 받아쓰세요. 오디오는 기기에 저장되고, 전송 전에 변환된 텍스트를 편집할 수 있습니다.",
       "MirrorCoding 모델 선택기를 다시 열면 선택한 모델의 그룹 페이지가 표시되며 추론 수준, Ultra, Fast, Claude 캐시 시간을 한곳에서 조정합니다.",
       "그룹 카드에 캐시 비율, 출력 속도, 첫 토큰 지연 시간과 최근 60분의 간결한 가용성 막대가 표시됩니다.",
       "Computer use가 이제 Windows에서도 UI Automation으로 동작하며, 컨트롤이 접근성 동작을 제공하지 않으면 실제 마우스·키보드 입력으로 대신합니다.",

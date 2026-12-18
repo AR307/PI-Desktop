@@ -3,8 +3,10 @@ import type { ChangelogEntry } from "./changelog.js";
 export const esEntries: ChangelogEntry[] = [
   {
     version: "0.25.0",
-    date: "2026-12-10",
+    date: "2026-12-18",
     highlights: [
+      "Regístrate manualmente desde la barra lateral, junto a Ajustes; el saldo del monedero y el estado diario se actualizan a la vez.",
+      "Descarga una vez un modelo de voz sin conexión y dicta en el editor. El audio permanece en el dispositivo y puedes editar la transcripción antes de enviarla.",
       "El selector de modelos de MirrorCoding vuelve a la página de grupos del modelo elegido, con razonamiento, Ultra, Fast y duración de caché de Claude juntos.",
       "Las tarjetas de grupo muestran tasa de caché, velocidad de salida, latencia del primer token y una franja compacta de disponibilidad de 60 minutos.",
       "Computer use ya funciona en Windows mediante UI Automation y recurre a la entrada real de ratón y teclado cuando un control no ofrece una acción de accesibilidad.",

@@ -3,8 +3,10 @@ import type { ChangelogEntry } from "./changelog.js";
 export const enEntries: ChangelogEntry[] = [
   {
     version: "0.25.0",
-    date: "2026-12-10",
+    date: "2026-12-18",
     highlights: [
+      "Check in from the sidebar beside Settings; wallet balance and daily check-in status refresh together.",
+      "Download an offline speech model once, then dictate into the composer. Audio stays on-device, and the transcript remains editable before sending.",
       "Reopen the MirrorCoding model picker on the selected model's group page, with reasoning, Ultra, Fast, and Claude cache duration together.",
       "Show cache rate, output speed, first-token latency, and a compact 60-minute availability strip on each group card.",
       "Computer use now works on Windows through UI Automation, falling back to real mouse and keyboard input when a control offers no accessibility action.",

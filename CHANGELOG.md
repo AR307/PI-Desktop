@@ -1,8 +1,7 @@
-## Unreleased - Desktop check-in and offline dictation
+## 0.25.0-beta.3.mc.4 - Desktop check-in and offline dictation
 
-- Check in beside Settings and see the wallet and daily status update together.
-- Install a local speech model from the composer microphone or Settings →
-  Voice. Stop recording to add editable text to the draft without sending it.
+- Manually check in from the sidebar beside Settings; wallet balance and daily status refresh together.
+- Download an offline speech model once, then dictate into the composer. Audio stays on-device, and the transcript remains editable before sending.
 
 ## Unreleased - Pi Mobile
 

@@ -3,8 +3,10 @@ import type { ChangelogEntry } from "./changelog.js";
 export const zhTWEntries: ChangelogEntry[] = [
   {
     version: "0.25.0",
-    date: "2026-12-10",
+    date: "2026-12-18",
     highlights: [
+      "在側邊欄「設定」旁手動簽到，錢包餘額和當日狀態會同步更新。",
+      "下載離線語音模型後即可在本機聽寫；錄音留在本機，辨識結果可編輯後再傳送。",
       "優化 MirrorCoding 模型選擇：再次開啟時回到目前模型的分組頁，在同一處調整思考強度、Ultra、Fast 和 Claude 快取時間。",
       "分組卡片顯示快取率、輸出速度、首字時間和最近 60 分鐘的細條可用性圖。",
       "電腦操作現已支援 Windows：透過 UI Automation 操作應用程式，控制項未提供無障礙操作時改用實際的滑鼠與鍵盤輸入。",

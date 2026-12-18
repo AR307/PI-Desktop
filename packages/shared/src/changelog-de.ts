@@ -3,8 +3,10 @@ import type { ChangelogEntry } from "./changelog.js";
 export const deEntries: ChangelogEntry[] = [
   {
     version: "0.25.0",
-    date: "2026-12-10",
+    date: "2026-12-18",
     highlights: [
+      "Melde dich in der Seitenleiste neben Einstellungen manuell an; Guthaben und Tagesstatus werden gemeinsam aktualisiert.",
+      "Lade ein Offline-Sprachmodell herunter und diktiere dann direkt in den Composer. Audio bleibt auf dem Gerät; den erkannten Text kannst du vor dem Senden bearbeiten.",
       "Die MirrorCoding-Modellauswahl öffnet wieder die Gruppenseite des gewählten Modells, mit Denkstufe, Ultra, Fast und Claude-Cache-Dauer an einem Ort.",
       "Gruppenkarten zeigen Cache-Rate, Ausgabegeschwindigkeit, Zeit bis zum ersten Token und einen kompakten Verfügbarkeitsbalken für 60 Minuten.",
       "Computer use funktioniert jetzt unter Windows über UI Automation und weicht auf echte Maus- und Tastatureingaben aus, wenn ein Steuerelement keine Bedienungshilfe-Aktion anbietet.",

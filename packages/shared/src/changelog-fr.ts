@@ -3,8 +3,10 @@ import type { ChangelogEntry } from "./changelog.js";
 export const frEntries: ChangelogEntry[] = [
   {
     version: "0.25.0",
-    date: "2026-12-10",
+    date: "2026-12-18",
     highlights: [
+      "Effectuez le pointage manuel dans la barre latérale, à côté des paramètres ; le solde du portefeuille et le statut du jour sont actualisés ensemble.",
+      "Téléchargez un modèle vocal hors ligne une fois, puis dictez dans le composeur. L’audio reste sur l’appareil et la transcription peut être modifiée avant l’envoi.",
       "Le sélecteur MirrorCoding rouvre la page des groupes du modèle choisi, avec raisonnement, Ultra, Fast et durée du cache Claude au même endroit.",
       "Les cartes de groupe affichent le taux de cache, la vitesse de sortie, la latence du premier token et une barre compacte de disponibilité sur 60 minutes.",
       "Computer use fonctionne désormais sous Windows via UI Automation et bascule sur de vraies saisies souris et clavier lorsqu’un contrôle ne propose aucune action d’accessibilité.",
