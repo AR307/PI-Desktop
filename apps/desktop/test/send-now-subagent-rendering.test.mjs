@@ -8,7 +8,7 @@ import { catalogs } from "@pi-desktop/i18n";
 import { createServer } from "vite";
 import { fileURLToPath } from "node:url";
 
-test("a steering response preserves a background delegation after parent settlement", async () => {
+test("a steering response shows a delegation until the runtime no longer reports it", async () => {
   const vite = await createServer({
     root: fileURLToPath(new URL("..", import.meta.url)), configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false, watch: null },
@@ -20,6 +20,7 @@ test("a steering response preserves a background delegation after parent settlem
     const { buildTranscriptEntries } = await vite.ssrLoadModule("/src/lib/assistant-turns.ts");
     const { collectLiveDelegationEntries } = await vite.ssrLoadModule("/src/lib/live-delegation-entries.ts");
     const { SlotSessionProvider } = await vite.ssrLoadModule("/src/plugins/renderer-slots/use-slots.tsx");
+    const { TranscriptSearchContext } = await vite.ssrLoadModule("/src/lib/transcript-search-context.ts");
     const i18n = createInstance();
     await i18n.init({ lng: "en", resources: { en: { translation: catalogs.en } } });
     const message = (id, role, content, extra = {}) => ({
@@ -38,16 +39,20 @@ test("a steering response preserves a background delegation after parent settlem
     ];
     const { entries } = buildTranscriptEntries(messages);
     const history = entries.slice(0, -1);
+    // A folded process mounts no child rows; reveal the Task row the way
+    // transcript search does so the delegation card is mounted for inspection.
+    const reveal = { sessionId: "fixture", messageId: "task", query: "delegate", requestId: 1 };
     const render = (liveDelegations) => renderToStaticMarkup(createElement(I18nextProvider, { i18n },
       createElement(SlotSessionProvider, { sessionId: "fixture" },
-        createElement(TranscriptHistory, { entries: history, isRunning: true, liveDelegations }))));
+        createElement(TranscriptSearchContext.Provider, { value: reveal },
+          createElement(TranscriptHistory, { entries: history, isRunning: true, liveDelegations })))));
     const live = render(collectLiveDelegationEntries(history, entries.at(-1), true));
     assert.match(live, /Subagent working/);
     assert.match(live, /Stop explorer/);
     assert.doesNotMatch(live, /Subagent finished with warnings/);
     const settled = render(collectLiveDelegationEntries(history, entries.at(-1), false));
-    assert.match(settled, /Subagent working/);
-    assert.match(settled, /Stop explorer/);
+    assert.doesNotMatch(settled, /Subagent working/);
+    assert.doesNotMatch(settled, /Stop explorer/);
     const beforeReply = entries.slice(0, -1);
     assert.equal(collectLiveDelegationEntries(beforeReply.slice(0, -1), beforeReply.at(-1), true).has("task"), true);
     const nextUser = { kind: "message", message: message("next", "user", "Next task.") };
@@ -61,8 +66,9 @@ test("a steering response preserves a background delegation after parent settlem
     const completeHistory = completeEntries.slice(0, -1);
     const completedHtml = renderToStaticMarkup(createElement(I18nextProvider, { i18n },
       createElement(SlotSessionProvider, { sessionId: "fixture" },
-        createElement(TranscriptHistory, { entries: completeHistory, isRunning: true,
-          liveDelegations: collectLiveDelegationEntries(completeHistory, completeEntries.at(-1), true) }))));
+        createElement(TranscriptSearchContext.Provider, { value: reveal },
+          createElement(TranscriptHistory, { entries: completeHistory, isRunning: true,
+            liveDelegations: collectLiveDelegationEntries(completeHistory, completeEntries.at(-1), true) })))));
     assert.match(completedHtml, /Subagent completed/);
     assert.doesNotMatch(completedHtml, /Stop explorer/);
   } finally { await vite.close(); }

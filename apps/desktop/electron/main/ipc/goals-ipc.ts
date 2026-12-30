@@ -11,6 +11,7 @@ import {
   SESSION_GOAL_CLOSED_STATUSES,
   type GoalBudget,
   type GoalSetStatusRequest,
+  type GoalSetStatusResult,
   type GoalStartRequest,
   type GoalUpdateRequest,
   type SessionGoalStatus,
@@ -21,6 +22,8 @@ import type { IpcRegistrar } from "./types";
 export type GoalsIpcDependencies = {
   registrar: IpcRegistrar;
   getHost: () => HostProcess | null;
+  /** Starts the next turn of a goal run the Host just resumed; `GoalSetStatusResult` says when. */
+  continueRun?: (sessionId: string, result: GoalSetStatusResult) => Promise<void>;
 };
 
 const STATUSES: readonly SessionGoalStatus[] = ["active", "paused", ...SESSION_GOAL_CLOSED_STATUSES];
@@ -122,10 +125,14 @@ export function goalSetStatusArg(value: unknown): GoalSetStatusRequest {
   };
 }
 
-export function registerGoalsIpc({ registrar, getHost }: GoalsIpcDependencies): void {
-  const callHost = (method: string, params?: unknown) => {
+export function registerGoalsIpc({ registrar, getHost, continueRun }: GoalsIpcDependencies): void {
+  const requireHost = () => {
     const host = getHost();
     if (!host) throw Object.assign(new Error("host unavailable"), { errorCode: "HOST_UNAVAILABLE" });
+    return host;
+  };
+  const callHost = (method: string, params?: unknown) => {
+    const host = requireHost();
     return params === undefined ? host.call(method) : host.call(method, params);
   };
 
@@ -134,9 +141,18 @@ export function registerGoalsIpc({ registrar, getHost }: GoalsIpcDependencies): 
   );
   registrar.handle(IPC.invoke.goalsStart, async (value: unknown) => callHost("goals.start", goalStartArg(value)));
   registrar.handle(IPC.invoke.goalsUpdate, async (value: unknown) => callHost("goals.update", goalUpdateArg(value)));
-  registrar.handle(IPC.invoke.goalsSetStatus, async (value: unknown) =>
-    callHost("goals.setStatus", goalSetStatusArg(value)),
-  );
+  registrar.handle(IPC.invoke.goalsSetStatus, async (value: unknown) => {
+    const request = goalSetStatusArg(value);
+    const owner = requireHost();
+    const result = await owner.call<GoalSetStatusResult>("goals.setStatus", request);
+    // The Host resumed a run that no turn holds. Nothing else continues it:
+    // the same change cleared the goal's deadline, so the due tick skips it.
+    if (owner !== getHost()) {
+      throw Object.assign(new Error("Host changed during goal update"), { errorCode: "HOST_UNAVAILABLE" });
+    }
+    if (result.continue) await continueRun?.(request.sessionId, result);
+    return result;
+  });
   registrar.handle(IPC.invoke.goalsClear, async (sessionId: unknown) =>
     callHost("goals.clear", { sessionId: sessionIdArg(sessionId) }),
   );

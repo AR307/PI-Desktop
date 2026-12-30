@@ -2,11 +2,14 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
+  CODEX_CONTEXT_STRATEGY,
+  DEFAULT_CONTEXT_STRATEGY,
   ErrorCodes,
   OAUTH_AUTH_KIND,
   isActiveInProject,
   isCommandShellCatalog,
   normalizeMode,
+  normalizeProviderRetryRules,
   resolveBindingLimits,
   trustedExtensionAgentKeyFromProviderId,
   type CommandShellCatalog,
@@ -23,6 +26,7 @@ import {
   loadInstructionChain,
   loadSubagentDefinitions,
   modelConfigWithBinding,
+  modelConfigWithContextPercent,
   optionalProviderHeaders,
   resolveSubagentProviders,
   visionFromModelConfig,
@@ -31,6 +35,7 @@ import {
 } from "@pi-desktop/agent-runtime";
 
 import type { HostRpc } from "./host-ports.js";
+import type { LanThinkingTarget } from "./session-catalog/thinking.js";
 
 /** A provider row as `providers.list` returns it. */
 export type HostProviderRecord = {
@@ -78,6 +83,10 @@ export interface LaunchResolver {
   ): Promise<ResolvedLaunch>;
 }
 
+export type HeadlessLaunchResolver = LaunchResolver & {
+  modelTarget(session: { providerId?: string | null; modelId?: string | null }): Promise<LanThinkingTarget | null>;
+};
+
 export type ModelCatalogPort = {
   /** Catalog metadata for a provider model, or `undefined` for a generic shape. */
   modelConfig(
@@ -119,7 +128,7 @@ function isHostUnavailable(error: unknown): boolean {
  * command shell, project instructions and memory, the user's skills and
  * subagent definitions — comes from the same host-core registries.
  */
-export function createHeadlessLaunchResolver(options: HeadlessLaunchResolverOptions): LaunchResolver {
+export function createHeadlessLaunchResolver(options: HeadlessLaunchResolverOptions): HeadlessLaunchResolver {
   const { getHost, dataDir, log } = options;
 
   function requireHost(): HostRpc {
@@ -195,7 +204,9 @@ export function createHeadlessLaunchResolver(options: HeadlessLaunchResolverOpti
   function effectiveModelConfig(provider: HostProviderRecord, modelId: string, baseUrl: string | undefined) {
     const storedModel = bindingForModel(provider, modelId);
     const resolvedLimits = resolveBindingLimits(catalogModelConfig(provider, modelId, baseUrl), storedModel);
-    const modelConfig = modelConfigWithBinding(resolvedLimits.catalogConfig, resolvedLimits.binding);
+    const modelConfig = modelConfigWithContextPercent(
+      modelConfigWithBinding(resolvedLimits.catalogConfig, resolvedLimits.binding), storedModel?.contextWindowPercent,
+    );
     return { modelConfig, capabilities: capabilitiesFromModelConfig(modelConfig), storedModel };
   }
 
@@ -204,17 +215,13 @@ export function createHeadlessLaunchResolver(options: HeadlessLaunchResolverOpti
     return secret?.value;
   }
 
-  async function resolve(
-    sessionId: string,
+  /** The provider and model a session's next turn runs; plugin agents cannot run here. */
+  function selectModel(
+    providers: HostProviderRecord[],
     session: Record<string, unknown>,
     settings: Record<string, unknown>,
     overrides: LaunchOverrides = {},
-  ): Promise<ResolvedLaunch> {
-    const host = requireHost();
-    const commandShell = (await resolveEffectiveCommandShell()).effective!;
-    const providers = await host.call<{ providers: HostProviderRecord[] }>("providers.list", {
-      includeDisabled: false,
-    });
+  ) {
     const sessionProviderId = typeof session.providerId === "string" ? session.providerId : undefined;
     const sessionModelId = typeof session.modelId === "string" ? session.modelId : undefined;
     const requestedProviderId = overrides.providerId ?? sessionProviderId;
@@ -224,10 +231,53 @@ export function createHeadlessLaunchResolver(options: HeadlessLaunchResolverOpti
     const defaultProviderId = typeof settings.defaultProviderId === "string" ? settings.defaultProviderId : undefined;
     const defaultModelId = typeof settings.defaultModelId === "string" ? settings.defaultModelId : undefined;
     const provider =
-      providers.providers.find((item) => item.id === requestedProviderId) ||
-      providers.providers.find((item) => item.id === defaultProviderId) ||
-      providers.providers.find((item) => item.hasSecret || item.authKind === "none") ||
-      providers.providers[0];
+      providers.find((item) => item.id === requestedProviderId) ||
+      providers.find((item) => item.id === defaultProviderId) ||
+      providers.find((item) => item.hasSecret || item.authKind === "none") ||
+      providers[0];
+    const modelId = provider && (
+      (provider.id === requestedProviderId ? overrides.modelId ?? sessionModelId : undefined) ||
+      (provider.id === defaultProviderId ? defaultModelId : undefined) ||
+      provider.models?.[0]?.id ||
+      provider.defaultModelId
+    );
+    return { provider, modelId, requestedProviderId };
+  }
+
+  /** What the next turn's model can do, without reading its key. */
+  async function modelTarget(session: { providerId?: string | null; modelId?: string | null }): Promise<LanThinkingTarget | null> {
+    const [{ providers }, settings] = await Promise.all([
+      requireHost().call<{ providers: HostProviderRecord[] }>("providers.list", { includeDisabled: false }),
+      requireHost().call<Record<string, unknown>>("settings.get"),
+    ]);
+    const { provider, modelId } = selectModel(providers, session, settings);
+    if (!provider || !modelId) return null;
+    const { capabilities, storedModel } = effectiveModelConfig(provider, modelId, provider.baseUrl);
+    return {
+      providerId: provider.id, modelId, supportsReasoning: capabilities.supportsReasoning,
+      supportedThinkingLevels: capabilities.supportedThinkingLevels, defaultThinkingLevel: storedModel?.defaultThinkingLevel,
+    };
+  }
+
+  async function resolve(
+    sessionId: string,
+    session: Record<string, unknown>,
+    settings: Record<string, unknown>,
+    overrides: LaunchOverrides = {},
+  ): Promise<ResolvedLaunch> {
+    const host = requireHost();
+    const { contextStrategy } = settings;
+    if (contextStrategy !== undefined && contextStrategy !== DEFAULT_CONTEXT_STRATEGY && contextStrategy !== CODEX_CONTEXT_STRATEGY) {
+      throw launchError(
+        "The selected context strategy is unavailable on a headless host; choose a built-in strategy in Conversation settings",
+        ErrorCodes.CONTEXT_COMPACTION_FAILED,
+      );
+    }
+    const commandShell = (await resolveEffectiveCommandShell()).effective!;
+    const providers = await host.call<{ providers: HostProviderRecord[] }>("providers.list", {
+      includeDisabled: false,
+    });
+    const { provider, modelId, requestedProviderId } = selectModel(providers.providers, session, settings, overrides);
     if (!provider) throw launchError("No provider configured", ErrorCodes.MODEL_NOT_CONFIGURED);
     if (provider.authKind === OAUTH_AUTH_KIND) {
       throw launchError(
@@ -239,11 +289,6 @@ export function createHeadlessLaunchResolver(options: HeadlessLaunchResolverOpti
     if (!secretValue && provider.authKind !== "none") {
       throw launchError("Provider API key missing", ErrorCodes.PROVIDER_SECRET_MISSING);
     }
-    const modelId =
-      (provider.id === requestedProviderId ? overrides.modelId ?? sessionModelId : undefined) ||
-      (provider.id === defaultProviderId ? defaultModelId : undefined) ||
-      provider.models?.[0]?.id ||
-      provider.defaultModelId;
     if (!modelId) throw launchError("No model selected for provider", ErrorCodes.MODEL_NOT_CONFIGURED);
 
     const { modelConfig, capabilities, storedModel } = effectiveModelConfig(provider, modelId, provider.baseUrl);
@@ -375,7 +420,9 @@ export function createHeadlessLaunchResolver(options: HeadlessLaunchResolverOpti
         mode: normalizeMode(overrides.mode ?? sessionMode ?? defaultMode ?? "agent"),
         ...(overrides.turnId ? { turnId: overrides.turnId } : {}),
         thinkingLevel,
+        providerRetryRules: normalizeProviderRetryRules(settings.providerRetryRules),
         infiniteProviderRetry: settings.infiniteProviderRetry === true,
+        contextStrategy,
         commandShell,
         scratchDir: join(dataDir, "scratch", sessionId),
         attachmentsDir: join(dataDir, "attachments"),
@@ -407,5 +454,5 @@ export function createHeadlessLaunchResolver(options: HeadlessLaunchResolverOpti
     };
   }
 
-  return { resolve };
+  return { resolve, modelTarget };
 }

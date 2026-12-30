@@ -1,17 +1,29 @@
+import { IPC } from "@pi-desktop/shared";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer, request } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { LAN_ATTACHMENT_LIMITS } from "@pi-desktop/shared";
 import { resolveElectronBinary } from "../../../scripts/e2e/boot.mjs";
+import { bundleLanWebUiClient } from "../webui/bundle.mjs";
 import { createLanServer, desktop } from "./helpers/lan-webui-fixture.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const resources = join(here, "../resources/lan-webui");
+const certificates = join(here, "../../../scripts/e2e/fixtures/certificates");
+const { makeVerifier } = await import("../electron/main/lan-webui/public-auth.ts");
+
+const racpClient = bundleLanWebUiClient();
+
+/** Runs in the page before pairing: `links` collects its RACP connections for interception. */
+const trackLinks = String.raw`const links = [];
+  { const connect = LanRacp.connect; LanRacp.connect = (options) => { const link = connect(options); links.push(Object.assign(link, { options })); return link; }; }`;
 
 async function assets() {
   const read = (name) => readFile(join(resources, name), "utf8");
@@ -19,13 +31,21 @@ async function assets() {
   return new Map([
     ["/index.html", { type: "text/html; charset=utf-8", body: await read("index.html") }],
     ["/app.js", { type: "text/javascript; charset=utf-8", body: await read("app.js") }],
+    ["/racp.js", { type: "text/javascript; charset=utf-8", body: await racpClient }],
     ["/locale.js", { type: "text/javascript; charset=utf-8", body: await read("locale.js") }],
     ["/kit.js", { type: "text/javascript; charset=utf-8", body: await read("kit.js") }],
     ["/markdown.js", { type: "text/javascript; charset=utf-8", body: await read("markdown.js") }],
     ["/model-picker.js", { type: "text/javascript; charset=utf-8", body: await read("model-picker.js") }],
+    ["/thinking-picker.js", { type: "text/javascript; charset=utf-8", body: await read("thinking-picker.js") }],
     ["/attachments.js", { type: "text/javascript; charset=utf-8", body: await read("attachments.js") }],
+    ["/notifications.js", { type: "text/javascript; charset=utf-8", body: await read("notifications.js") }],
+    ["/browser.js", { type: "text/javascript; charset=utf-8", body: await read("browser.js") }],
+    ["/page-picture.js", { type: "text/javascript; charset=utf-8", body: await read("page-picture.js") }],
+    ["/plugin-page.js", { type: "text/javascript; charset=utf-8", body: await read("plugin-page.js") }],
+    ["/session-actions.js", { type: "text/javascript; charset=utf-8", body: await read("session-actions.js") }],
     ["/rail.js", { type: "text/javascript; charset=utf-8", body: await read("rail.js") }],
     ["/compose.js", { type: "text/javascript; charset=utf-8", body: await read("compose.js") }],
+    ["/context.js", { type: "text/javascript; charset=utf-8", body: await read("context.js") }],
     ["/mascot-dark.gif", { type: "image/gif", body: await mascot("home-mascot-dark.gif") }],
     ["/mascot-light.gif", { type: "image/gif", body: await mascot("home-mascot-light.gif") }],
     ["/mascot-still-dark.png", { type: "image/png", body: await mascot("home-mascot-still-dark.png") }],
@@ -131,7 +151,7 @@ const journey = String.raw`(async () => {
     links: [...answer.querySelectorAll("a")].map((a) => [a.getAttribute("href"), a.target, a.rel]),
     localLinkText: answer.textContent.includes("local"),
     image: answer.querySelector(".md-image")?.textContent,
-    images: document.querySelectorAll("img").length,
+    images: document.querySelectorAll("#app img").length,
     scripts: document.querySelectorAll("#app script").length,
     pwned: window.__pwned === true,
     rawHtmlShown: answer.textContent.includes("<script>"),
@@ -184,6 +204,54 @@ const journey = String.raw`(async () => {
   // Closing the menu must let the next tap reach an existing conversation.
   tap(rowByTitle("Fix login flow").querySelector(".row-main"));
   await wait(() => document.querySelector(".msg.user")?.textContent.includes("hello"), "existing transcript");
+  // The right-hand context control opens a read-only card with branch, changed
+  // files and checklist; it is fetched only once opened and never shows paths.
+  const ctxTap = (control, name) => {
+    if (!control) throw new Error("context control missing: " + name);
+    tap(control);
+  };
+  const contextToggle = await wait(() => document.getElementById("context-toggle"), "context toggle");
+  const contextPanel = () => document.getElementById("session-context");
+  result.contextClosedBefore = contextPanel().hidden;
+  ctxTap(contextToggle, "toggle");
+  const card = await wait(() => { const node = contextPanel(); return !node.hidden && node.querySelector(".context-todo") ? node : null; }, "context card");
+  await Promise.all(card.getAnimations().map((animation) => animation.finished.catch(() => {})));
+  const cardBox = card.getBoundingClientRect();
+  result.context = {
+    title: document.getElementById("context-title").textContent,
+    branch: document.getElementById("context-branch").textContent,
+    progress: card.querySelector(".context-progress").getAttribute("aria-valuenow") + "/" + card.querySelector(".context-progress").getAttribute("aria-valuemax"),
+    count: card.querySelector(".context-count").textContent,
+    todos: [...card.querySelectorAll(".context-todo")].map((row) => [row.className.replace("context-todo ", ""), row.querySelector(".context-todo-text").textContent]),
+    changes: [...card.querySelectorAll(".context-change-name")].map((node) => node.textContent),
+    all: card.querySelector("#context-changes-all")?.textContent,
+    expanded: contextToggle.getAttribute("aria-expanded"),
+    controls: contextToggle.getAttribute("aria-controls"),
+    focused: document.activeElement === card,
+    leaked: card.textContent.includes("/work/a") || card.textContent.includes("../outside") || card.textContent.includes("snapshotIds"),
+    box: { left: Math.round(cardBox.left), right: Math.round(cardBox.right), width: Math.round(cardBox.width), inside: cardBox.left >= 0 && cardBox.right <= window.innerWidth, viewport: Math.round(window.innerWidth) },
+    horizontalScroll: document.documentElement.scrollWidth > window.innerWidth,
+    smallTargets: [...card.querySelectorAll("button")].filter((button) => button.getBoundingClientRect().height < 44).length,
+  };
+  // All N expands the preview in place, a group folds, and Escape closes the card
+  // back to the toggle.
+  ctxTap(card.querySelector("#context-changes-all"), "all changes");
+  await wait(() => document.querySelectorAll("#session-context .context-change-name").length === 5, "all files");
+  result.context.allChanges = [...document.querySelectorAll("#session-context .context-change-name")].map((node) => node.textContent);
+  result.context.allLabel = document.getElementById("context-changes-all").textContent;
+  result.context.partial = Boolean(document.querySelector("#session-context .context-partial"));
+  ctxTap(document.getElementById("context-todos-toggle"), "todos disclosure");
+  result.context.todosFolded = document.getElementById("context-todos-toggle").getAttribute("aria-expanded") === "false" && document.getElementById("context-todos-toggle-body").hidden;
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await wait(() => contextPanel().hidden && document.activeElement === document.getElementById("context-toggle"), "context closed by Escape");
+  result.context.closed = { hidden: contextPanel().hidden, focus: document.activeElement?.id, expanded: document.getElementById("context-toggle").getAttribute("aria-expanded") };
+  // A fresh open restores the default groups; a press elsewhere closes it.
+  ctxTap(document.getElementById("context-toggle"), "reopen toggle");
+  await wait(() => !contextPanel().hidden && contextPanel().querySelector(".context-todo"), "context reopened");
+  result.context.reopened = document.getElementById("context-todos-toggle").getAttribute("aria-expanded") === "true";
+  document.querySelector(".header .menu").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  result.context.outsideClosed = contextPanel().hidden;
+  result.context.outsideFocused = document.activeElement === document.getElementById("context-toggle");
   history.back();
   await wait(() => rowByTitle("Fix login flow"), "back from existing transcript");
 
@@ -212,6 +280,16 @@ const journey = String.raw`(async () => {
   tap(document.getElementById("model-trigger"));
   result.checkedModel = (await wait(() => document.querySelector('dialog[open] button[aria-current="true"] .model-option-name'), "selected model")).textContent;
   tap(document.querySelector("dialog[open] .model-picker-header button"));
+  // Reasoning: one tap lists the model's levels with the current one checked.
+  tap(await wait(() => document.getElementById("thinking-trigger"), "reasoning control"));
+  await wait(() => !document.getElementById("sheet").hidden, "reasoning sheet");
+  const levels = [...document.querySelectorAll("#sheet-actions button:not(.cancel)")];
+  result.thinkingLevels = levels.map((button) => button.textContent);
+  result.thinkingCurrent = document.querySelector('#sheet-actions button[aria-current="true"]')?.textContent;
+  const strongest = levels.at(-1).textContent;
+  tap(levels.at(-1));
+  await wait(() => document.getElementById("thinking-trigger")?.textContent === strongest && !document.querySelector(".composer button.primary").disabled, "reasoning saved");
+  result.thinkingSaved = document.getElementById("thinking-trigger").getAttribute("aria-label").endsWith(strongest);
   tap(document.querySelector(".composer button.primary"));
   // The message shows at once, before the Host confirms it.
   result.optimistic = document.querySelector(".msg.user.pending")?.textContent.includes("hello from phone") === true;
@@ -276,25 +354,68 @@ const journey = String.raw`(async () => {
   return JSON.stringify(result);
 })()`;
 
-async function runPhone(t, script, { scan = false, blockCookie = false, prepare, width = 390, height = 844 } = {}) {
+async function reverseProxy(t, origin, cert) {
+  const connections = new Set();
+  const proxy = cert ? createHttpsServer({ cert, key: await readFile(join(certificates, "localhost-key.pem")) }) : createServer();
+  proxy.on("request", (incoming, outgoing) => {
+    const headers = cert ? { ...incoming.headers, "x-forwarded-proto": "https" } : { ...incoming.headers, host: new URL(origin).host };
+    const upstream = request(origin, { path: incoming.url, method: incoming.method, headers }, (response) => {
+      outgoing.writeHead(response.statusCode, response.headers);
+      response.pipe(outgoing);
+    });
+    upstream.on("error", (error) => outgoing.destroy(error));
+    outgoing.on("close", () => upstream.destroy());
+    incoming.pipe(upstream);
+  });
+  proxy.on("upgrade", (incoming, socket, head) => {
+    const headers = cert ? { ...incoming.headers, "x-forwarded-proto": "https" } : { ...incoming.headers, host: new URL(origin).host };
+    const upstream = request(origin, { path: incoming.url, headers });
+    upstream.on("upgrade", (response, remote, remoteHead) => {
+      connections.add(remote);
+      const lines = Object.entries(response.headers).map(([name, value]) => `${name}: ${value}`);
+      socket.write(`HTTP/1.1 101 Switching Protocols\r\n${lines.join("\r\n")}\r\n\r\n`);
+      if (remoteHead.length) socket.write(remoteHead);
+      if (head.length) remote.write(head);
+      remote.on("error", () => socket.destroy());
+      socket.on("error", () => remote.destroy());
+      remote.pipe(socket).pipe(remote);
+    });
+    upstream.on("response", () => socket.destroy());
+    upstream.on("error", () => socket.destroy());
+    upstream.end();
+  });
+  proxy.on("connection", (socket) => connections.add(socket));
+  proxy.listen(0, "127.0.0.1");
+  await once(proxy, "listening");
+  t.after(() => new Promise((resolve) => {
+    for (const socket of connections) socket.destroy();
+    proxy.close(resolve);
+  }));
+  return `${cert ? "https://localhost" : "http://127.0.0.1"}:${proxy.address().port}`;
+}
+
+async function runPhone(t, script, { scan = false, blockCookie = false, proxy = false, password, prepare, pluginUi, shot, width = 390, height = 844 } = {}) {
   const { electronBinary } = resolveElectronBinary();
   const temp = await mkdtemp(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), "lan-webui-ui-"));
-  const fake = desktop({ dataDir: temp });
+  const fake = desktop({ dataDir: temp, pluginUi });
   prepare?.(fake);
   const server = createLanServer({
-    handler: fake.workspace,
+    racp: fake.racpHost,
     assets: await assets(),
+    publicVerifier: password ? await makeVerifier(password) : undefined,
   });
   const { port } = await server.start("127.0.0.1", 0);
-  server.issueCode();
-  const code = server.code().value;
+  const code = password ? "" : server.issueCode().value;
   const origin = `http://127.0.0.1:${port}`;
-  const entry = `${origin}/${scan ? `#pair=${code}` : ""}`;
   t.after(async () => {
     await server.stop();
+    fake.racpHost.dispose();
     fake.workspace.dispose();
     await rm(temp, { recursive: true, force: true });
   });
+  const cert = password ? await readFile(join(certificates, "localhost-cert.pem"), "utf8") : null;
+  const pageOrigin = proxy || cert ? await reverseProxy(t, origin, cert) : origin;
+  const entry = `${pageOrigin}/${scan ? `#pair=${code}` : ""}`;
   await writeFile(join(temp, "main.cjs"), `
 const { app, BrowserWindow } = require("electron");
 const path = require("node:path");
@@ -302,6 +423,14 @@ app.setPath("userData", path.join(__dirname, "profile"));
 app.whenReady().then(async () => {
   const window = new BrowserWindow({ show: false, width: ${width}, height: ${height}, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   try {
+    const pin = ${JSON.stringify(cert)};
+    if (pin) {
+      const { X509Certificate } = require("node:crypto");
+      const trusted = new X509Certificate(pin);
+      window.webContents.session.setCertificateVerifyProc(({ hostname, certificate }, reply) => {
+        reply(hostname === "localhost" && new X509Certificate(certificate.data).raw.equals(trusted.raw) ? 0 : -3);
+      });
+    }
     if (${blockCookie}) {
       window.webContents.session.webRequest.onHeadersReceived({ urls: [${JSON.stringify(`${origin}/pair`)}] }, (details, reply) => {
         const responseHeaders = Object.fromEntries(Object.entries(details.responseHeaders ?? {}).filter(([key]) => key.toLowerCase() !== "set-cookie"));
@@ -311,6 +440,7 @@ app.whenReady().then(async () => {
     await window.loadURL(${JSON.stringify(entry)});
     await window.webContents.executeJavaScript(${JSON.stringify(`window.__code = ${JSON.stringify(code)};`)});
     const output = await window.webContents.executeJavaScript(${JSON.stringify(script)});
+    if (${JSON.stringify(Boolean(shot))} && process.env.WEBUI_SHOTS) require("node:fs").writeFileSync(path.join(process.env.WEBUI_SHOTS, ${JSON.stringify(`${shot}.png`)}), (await window.webContents.capturePage()).toPNG());
     process.stdout.write("RESULT " + output + "\\n");
     app.exit(0);
   } catch (error) {
@@ -381,6 +511,10 @@ test("a phone pairs with a formatted paste, uses projects and conversations, and
   assert.deepEqual(result.modelMatches, ["Steady"]);
   assert.equal(result.draftAfterModelChange, "hello from phone");
   assert.equal(result.checkedModel, "Steady");
+  assert.equal(result.thinkingLevels.length, 4, "do-not-send plus the model's three levels");
+  assert.ok(result.thinkingLevels.includes(result.thinkingCurrent), "the current level is checked");
+  assert.equal(result.thinkingSaved, true);
+  assert.equal(fake.sessions.find(({ id }) => id === "s-new-1").thinkingLevel, "high");
   assert.equal(result.modelBusy, true);
   assert.equal(fake.sessions.find(({ id }) => id === "s-new-1").modelId, "steady-chat");
   assert.equal(result.optimistic, true, "a sent message appears before the Host confirms it");
@@ -402,10 +536,214 @@ test("a phone pairs with a formatted paste, uses projects and conversations, and
   assert.equal(result.rail, true, "a phone keeps the drawer shut and never docks the rail");
   assert.equal(result.horizontalScroll, false);
   assert.equal(result.smallTargets, 0);
+  // The session context card opens from the bar, shows the projection and stays responsive.
+  assert.equal(result.contextClosedBefore, true);
+  assert.match(result.context.title, /Session context|会话上下文/);
+  assert.equal(result.context.branch, "feat/lan-webui-session-context");
+  assert.equal(result.context.progress, "2/4", "a cancelled item stays out of the checklist total");
+  assert.equal(result.context.count, "2/4");
+  assert.deepEqual(result.context.todos, [
+    ["is-completed", "Map the session context projection"],
+    ["is-completed", "Build the responsive context card"],
+    ["is-in_progress", "Check phone, tablet and desktop layouts"],
+    ["is-pending", "Run validation and open the pull request"],
+    ["is-cancelled", "Drop the placeholder experiment"],
+  ]);
+  assert.deepEqual(result.context.changes, ["context.js", "styles.css", "notes.md"], "three files preview first");
+  assert.match(result.context.all, /All 5|全部 5 项/);
+  assert.equal(result.context.expanded, "true");
+  assert.equal(result.context.controls, "session-context");
+  assert.equal(result.context.focused, true, "opening the card moves focus into it");
+  assert.equal(result.context.leaked, false, "no native path, parent path or snapshot id reaches the browser");
+  assert.equal(result.context.box.inside, true);
+  assert.ok(result.context.box.left >= 4 && result.context.box.viewport - result.context.box.right >= 4, "phone card sits inside the page gutters");
+  assert.ok(result.context.box.width >= result.context.box.viewport - 20, `phone card spans the page gutters (${result.context.box.width}px)`);
+  assert.equal(result.context.horizontalScroll, false);
+  assert.equal(result.context.smallTargets, 0, "every control inside the card keeps a 44px target");
+  assert.deepEqual(result.context.allChanges, ["context.js", "styles.css", "notes.md", "README.md", "03-lan-webui-mvp.md"]);
+  assert.match(result.context.allLabel, /Show less|收起/);
+  assert.equal(result.context.partial, false, "all five files fit the response");
+  assert.equal(result.context.todosFolded, true);
+  assert.deepEqual(result.context.closed, { hidden: true, focus: "context-toggle", expanded: "false" }, "Escape closes the card and restores the toggle");
+  assert.equal(result.context.reopened, true, "a fresh open restores the default groups");
+  assert.equal(result.context.outsideClosed, true, "a press elsewhere closes the card");
+  assert.equal(result.context.outsideFocused, true, "a press elsewhere returns focus to the toggle");
   assert.equal(result.backHash, "#/p/g-a");
   assert.equal(result.polledApproval, false);
   assert.equal(result.pairRequests, 1, "invalid input and a duplicate submit did not reach the listener");
   assert.equal(server.devices().length, 0, "browser sign-out revoked its device");
+});
+
+async function openContextCard(t, options) {
+  const script = String.raw`(async () => {
+    const wait = async (fn) => {
+      for (let i = 0; i < 200; i += 1) {
+        const value = fn();
+        if (value) return value;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error("timed out");
+    };
+    const code = await wait(() => document.getElementById("pair-code"));
+    code.value = window.__code;
+    document.querySelector(".pair").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await wait(() => document.getElementById("app").dataset.view !== "pair");
+    location.hash = "#/s/s-a1";
+    await wait(() => document.getElementById("app").dataset.view === "chat:s-a1" && document.getElementById("context-toggle"));
+    document.getElementById("context-toggle").click();
+    const card = await wait(() => {
+      const node = document.getElementById("session-context");
+      return node && !node.hidden && node.querySelector(".context-todo") ? node : null;
+    });
+    await Promise.all(card.getAnimations().map((animation) => animation.finished.catch(() => {})));
+    const box = card.getBoundingClientRect();
+    return JSON.stringify({
+      viewport: Math.round(window.innerWidth),
+      box: { left: Math.round(box.left), right: Math.round(box.right), width: Math.round(box.width), inside: box.left >= 0 && box.right <= window.innerWidth },
+      rail: document.documentElement.classList.contains("has-rail"),
+      horizontalScroll: document.documentElement.scrollWidth > window.innerWidth,
+      smallTargets: [...card.querySelectorAll("button")].filter((button) => button.getBoundingClientRect().height < 44).length,
+      preview: [...card.querySelectorAll(".context-change-name")].map((node) => node.textContent),
+      todoCount: card.querySelectorAll(".context-todo").length,
+    });
+  })()`;
+  const { result } = await runPhone(t, script, options);
+  return result;
+}
+
+test("the session context card adapts from a tablet to a desktop window", { timeout: 90_000 }, async (t) => {
+  const tablet = await openContextCard(t, { width: 820, height: 1180 });
+  assert.ok(tablet.viewport < 1024, `tablet viewport ${tablet.viewport}`);
+  assert.equal(tablet.rail, false, "a tablet keeps the phone navigation");
+  assert.equal(tablet.box.inside, true);
+  assert.ok(tablet.box.width >= 340 && tablet.box.width <= 382, `tablet card stays compact (${tablet.box.width}px)`);
+  assert.ok(tablet.box.left > 40, "tablet card is not a full-width drop-down");
+  assert.ok(tablet.box.right <= tablet.viewport - 8 && tablet.box.right >= tablet.viewport - 80, "tablet card hangs from the bar's right side");
+  assert.equal(tablet.horizontalScroll, false);
+  assert.equal(tablet.smallTargets, 0);
+  assert.deepEqual(tablet.preview, ["context.js", "styles.css", "notes.md"]);
+  assert.equal(tablet.todoCount, 5);
+
+  const desktop = await openContextCard(t, { width: 1280, height: 800 });
+  assert.ok(desktop.viewport >= 1024, `desktop viewport ${desktop.viewport}`);
+  assert.equal(desktop.rail, true, "a wide window docks the rail");
+  assert.equal(desktop.box.inside, true);
+  assert.ok(desktop.box.width >= 360 && desktop.box.width <= 382, `desktop card keeps its compact width (${desktop.box.width}px)`);
+  assert.ok(desktop.box.left > desktop.viewport / 2, "desktop card anchors to the right side of the pane");
+  assert.ok(desktop.box.right <= desktop.viewport - 8 && desktop.box.right >= desktop.viewport - 160, "desktop card hangs from the pane's right edge");
+  assert.equal(desktop.horizontalScroll, false);
+  assert.equal(desktop.smallTargets, 0);
+  assert.equal(desktop.todoCount, 5);
+});
+
+test("the context card reads only when opened, retries a failed source and ignores stale replies", { timeout: 60_000 }, async (t) => {
+  const contextReads = [];
+  const script = String.raw`(async () => {
+    const wait = async (fn, label) => {
+      for (let i = 0; i < 240; i += 1) {
+        const value = fn();
+        if (value) return value;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error("timed out waiting for " + label);
+    };
+    const requests = [];
+    let hold = false;
+    let release = null;
+    ${trackLinks}
+    {
+      const connect = LanRacp.connect;
+      LanRacp.connect = (options) => {
+        const link = connect(options);
+        const call = link.call;
+        link.call = async (operation, params, key) => {
+          if (operation !== "session/context") return call(operation, params, key);
+          requests.push(params.sessionId);
+          const held = hold;
+          hold = false;
+          const value = await call(operation, params, key);
+          if (held) await new Promise((resolve) => { release = resolve; });
+          return value;
+        };
+        return link;
+      };
+    }
+    const code = await wait(() => document.getElementById("pair-code"), "pair form");
+    code.value = window.__code;
+    document.querySelector(".pair").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await wait(() => document.getElementById("app").dataset.view !== "pair", "paired");
+    location.hash = "#/s/s-a1";
+    await wait(() => document.getElementById("app").dataset.view === "chat:s-a1" && document.getElementById("context-toggle") && document.querySelector(".msg.md"), "conversation");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const panel = () => document.getElementById("session-context");
+    const toggle = () => document.getElementById("context-toggle");
+    const result = { closedRequests: requests.length, closedHidden: panel().hidden };
+    // The fixture fails the first review read: todo stays, files are missing, Try again shows.
+    toggle().click();
+    await wait(() => !panel().hidden && panel().querySelector(".context-todo") && panel().querySelector(".context-failed"), "partial card");
+    result.partial = {
+      todos: panel().querySelectorAll(".context-todo").length,
+      files: panel().querySelectorAll(".context-change").length,
+      retry: Boolean(panel().querySelector("#context-retry")),
+      text: panel().querySelector(".context-failed").textContent,
+    };
+    // Retry succeeds and replaces the partial state in place.
+    panel().querySelector("#context-retry").click();
+    await wait(() => panel().querySelectorAll(".context-change").length === 3 && !panel().querySelector(".context-failed"), "retry succeeded");
+    result.retried = {
+      files: [...panel().querySelectorAll(".context-change-name")].map((node) => node.textContent),
+      failed: Boolean(panel().querySelector(".context-failed")),
+    };
+    // Hold a reply for this session, close, then open another session's card.
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await wait(() => panel().hidden, "closed");
+    hold = true;
+    toggle().click();
+    await wait(() => typeof release === "function", "held request");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await wait(() => panel().hidden, "closed while loading");
+    location.hash = "#/s/s-b1";
+    await wait(() => document.getElementById("app").dataset.view === "chat:s-b1" && toggle() && document.querySelector(".msg.user"), "other conversation");
+    toggle().click();
+    await wait(() => !panel().hidden && panel().querySelectorAll(".context-change-name").length === 1, "other card");
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    result.stale = {
+      hidden: panel().hidden,
+      branch: document.getElementById("context-branch").textContent,
+      files: [...panel().querySelectorAll(".context-change-name")].map((node) => node.textContent),
+      todos: panel().querySelectorAll(".context-todo").length,
+    };
+    result.finalRequests = requests.length;
+    return JSON.stringify(result);
+  })()`;
+  const { result } = await runPhone(t, script, {
+    prepare(fake) {
+      const original = fake.host.call.bind(fake.host);
+      let failures = 1;
+      fake.host.call = async (method, params) => {
+        if (method === "review.sessionFiles" || method === "todos.get") {
+          contextReads.push(`${method === "review.sessionFiles" ? "files" : "todos"}:${params.sessionId}`);
+        }
+        if (method === "review.sessionFiles" && failures > 0) {
+          failures -= 1;
+          throw new Error("review index unavailable");
+        }
+        return original(method, params);
+      };
+    },
+  });
+  assert.equal(result.closedHidden, true);
+  assert.equal(result.closedRequests, 0, "closed cards never read context");
+  assert.equal(result.partial.todos, 5, "the readable checklist stays when the file read fails");
+  assert.equal(result.partial.files, 0);
+  assert.equal(result.partial.retry, true);
+  assert.match(result.partial.text, /could not be loaded|未能加载/);
+  assert.deepEqual(result.retried, { files: ["context.js", "styles.css", "notes.md"], failed: false });
+  assert.deepEqual(result.stale, { hidden: false, branch: "main", files: ["index.ts"], todos: 0 }, "a late reply never repaints the newly opened card");
+  assert.equal(result.finalRequests, 4, "one failed read, one retry, one held read and one for the other session");
+  assert.equal(contextReads.filter((entry) => entry === "files:s-a1").length, 3);
+  assert.equal(contextReads.filter((entry) => entry === "files:s-b1").length, 1);
 });
 
 test("late history stays with its chat while the current chat can page through a refresh", { timeout: 60_000 }, async (t) => {
@@ -420,34 +758,32 @@ test("late history stays with its chat while the current chat can page through a
     const older = () => document.querySelector(".load-older");
     const messages = () => document.querySelector(".messages").textContent;
     const view = () => document.getElementById("app").dataset.view;
-    let events;
-    window.EventSource = class extends EventSource {
-      constructor(url) { super(url); events = this; }
-    };
+    ${trackLinks}
     const refresh = async () => {
       const button = older();
-      events.dispatchEvent(new MessageEvent("change", { data: "{}" }));
+      links.at(-1).options.onChange({});
       await wait(() => older() && older() !== button);
     };
     const pages = new Map();
-    const request = window.fetch.bind(window);
-    window.fetch = async (path, options) => {
-      const url = new URL(path, location.href);
-      const id = url.pathname.split("/")[3];
-      if (url.pathname.endsWith("/history")) {
-        return new Promise((resolve) => pages.set(id, {
-          cursor: url.searchParams.get("cursor"),
-          finish: (text, nextCursor) => resolve(Response.json({ items: [{ id: text, role: "user", text }], nextCursor })),
-        }));
-      }
-      const response = await request(path, options);
-      if (path === "/v1/sessions/s-a1" || path === "/v1/sessions/s-b1") {
-        const detail = await response.json();
-        detail.messages.nextCursor = id === "s-a1" ? "80" : "40";
-        return Response.json(detail);
-      }
-      return response;
-    };
+    {
+      const connect = LanRacp.connect;
+      LanRacp.connect = (options) => {
+        const link = connect(options);
+        const call = link.call;
+        link.call = async (operation, params, key) => {
+          const id = params.sessionId;
+          if (operation === "session/transcript") {
+            return new Promise((resolve) => pages.set(id, {
+              cursor: params.cursor, finish: (text, nextCursor) => resolve({ items: [{ id: text, role: "user", text }], nextCursor }),
+            }));
+          }
+          const value = await call(operation, params, key);
+          if (operation === "session/conversation") value.messages.nextCursor = id === "s-a1" ? "80" : "40";
+          return value;
+        };
+        return link;
+      };
+    }
 
     await wait(() => document.getElementById("pair-code")?.value === window.__code);
     document.querySelector('.pair button[type="submit"]').click();
@@ -520,6 +856,54 @@ test("a browser that rejects the session cookie gets an actionable pairing error
   assert.equal(server.code(), null, "the one-time code was accepted, not retried");
 });
 
+test("a proxy that rewrites Host still gets actionable pairing guidance for a foreign Origin", { timeout: 30_000 }, async (t) => {
+  const script = String.raw`(async () => {
+    const deadline = performance.now() + 5000;
+    const input = () => document.getElementById("pair-code");
+    while (!input()?.value && performance.now() < deadline) await new Promise(requestAnimationFrame);
+    const submit = document.querySelector('.pair button[type="submit"]');
+    submit.click();
+    while (submit.disabled && performance.now() < deadline) await new Promise(requestAnimationFrame);
+    return JSON.stringify(document.getElementById("pair-status").textContent);
+  })()`;
+  const { result, server } = await runPhone(t, script, { scan: true, proxy: true });
+  assert.match(result, /LAN WebUI|局域网 WebUI/);
+  assert.equal(server.devices().length, 0);
+  assert.ok(server.code());
+});
+
+test("a browser signs in through an HTTPS proxy without a preset hostname or pairing code", { timeout: 30_000 }, async (t) => {
+  const password = "only local fake WebUI access";
+  const script = `(async () => {
+    ${trackLinks}
+    const wait = async (predicate) => {
+      const deadline = performance.now() + 8000;
+      while (!predicate()) {
+        if (performance.now() > deadline) throw new Error("Public sign-in did not advance");
+        await new Promise(requestAnimationFrame);
+      }
+    };
+    const field = () => document.querySelector('.pair input[type="password"]');
+    await wait(field);
+    const submit = document.querySelector('.pair button[type="submit"]');
+    field().value = "wrong";
+    submit.click();
+    await wait(() => !submit.disabled && /password|密码/i.test(document.getElementById("pair-status").textContent));
+    field().value = ${JSON.stringify(password)};
+    submit.click();
+    await wait(() => document.getElementById("compose-project"));
+    const me = await fetch("/session").then(response => response.json());
+    const projects = await links.at(-1).call("project/catalog", {});
+    const logout = await fetch("/logout", { method: "POST", headers: { "X-CSRF-Token": me.csrf } });
+    await wait(field);
+    return JSON.stringify({ projects: projects.items.length, logout: logout.status, after: (await fetch("/session")).status,
+      private: !document.cookie && !location.href.includes(${JSON.stringify(password)}) });
+  })()`;
+  const { result, server } = await runPhone(t, script, { password });
+  assert.deepEqual(result, { projects: 2, logout: 200, after: 401, private: true });
+  assert.equal(server.devices().length, 0);
+});
+
 test("a legacy pending response tells the user to restart the desktop", { timeout: 60_000 }, async (t) => {
   const script = String.raw`(async () => {
     const field = () => document.getElementById("pair-code");
@@ -576,6 +960,33 @@ test("the shipped Markdown renderer keeps GFM structure and defuses unsafe input
   assert.equal(result.bareUrl, '<p>see <a href="https://ok.test/path" target="_blank" rel="noopener noreferrer">https://ok.test/path</a>.</p>');
   assert.equal(result.heading, "<h2>Title</h2>");
   assert.equal(result.softBreak, "<p>one\ntwo<br>three</p>");
+});
+
+test("a phone shows PTC history and directs actions to Desktop", { timeout: 30_000 }, async (t) => {
+  const script = String.raw`(async () => {
+    const wait = async (check) => {
+      const deadline = performance.now() + 5000;
+      while (!check()) {
+        if (performance.now() > deadline) throw new Error("PTC phone journey timed out at " + location.hash);
+        await new Promise(requestAnimationFrame);
+      }
+    };
+    await wait(() => document.getElementById("pair-code")?.value === window.__code);
+    document.querySelector('.pair button[type="submit"]').click();
+    await wait(() => document.getElementById("app").dataset.view === "compose");
+    location.hash = "#/s/s-a1";
+    await wait(() => document.querySelector(".msg.user") && document.querySelector(".notice-text"));
+    return JSON.stringify({
+      notice: document.querySelector(".notice-text").textContent,
+      canAct: Boolean(document.querySelector("#composer-input, #model-trigger")),
+    });
+  })()`;
+  const { result } = await runPhone(t, script, {
+    scan: true,
+    prepare: ({ sessions }) => { sessions.find(({ id }) => id === "s-a1").mode = "ptc"; },
+  });
+  assert.match(result.notice, /PTC.*(read-only|只读).*(computer|电脑)/);
+  assert.equal(result.canAct, false);
 });
 
 const archivedProjectJourney = String.raw`(async () => {
@@ -703,6 +1114,7 @@ test("a phone approves one tool and rejects the next without losing its draft", 
 
 test("a phone attaches and removes draft files, then retries a failed send", { timeout: 60_000 }, async (t) => {
   const script = String.raw`(async () => {
+    ${trackLinks}
     const wait = async (read, label) => {
       const deadline = performance.now() + 8000;
       while (true) {
@@ -727,13 +1139,11 @@ test("a phone attaches and removes draft files, then retries a failed send", { t
     location.hash = "#/s/s-a1";
     await wait(() => view() === "chat:s-a1" && q("#composer-attach") && !q("#composer-attach").disabled, "attachment button");
     const attempts = [];
-    const fetchRequest = window.fetch.bind(window);
-    window.fetch = (path, options) => {
-      if (options.body instanceof FormData) {
-        attempts.push(options.headers["Idempotency-Key"]);
-        if (attempts.length === 1) return Promise.reject(new Error("fixture network loss"));
-      }
-      return fetchRequest(path, options);
+    const link = links.at(-1);
+    const { send } = link;
+    link.send = (sessionId, input) => {
+      attempts.push(input.key);
+      return attempts.length === 1 ? Promise.reject(Object.assign(new Error("fixture network loss"), { code: "HOST_DISCONNECTED" })) : send(sessionId, input);
     };
     const picker = q("#composer-files");
     picker.click = () => {
@@ -888,8 +1298,262 @@ test("a desktop browser keeps projects and conversations in a rail beside the pa
   assert.equal(server.devices().length, 0);
 });
 
+test("a phone lists failed turns, opens one and marks the rest read", { timeout: 60_000 }, async (t) => {
+  const script = String.raw`(async () => {
+    const wait = async (read, label) => {
+      const deadline = performance.now() + 8000;
+      while (true) {
+        const value = read();
+        if (value) return value;
+        if (performance.now() > deadline) throw new Error("Timed out: " + label);
+        await new Promise(requestAnimationFrame);
+      }
+    };
+    const sheet = document.getElementById("sheet");
+    const row = () => document.querySelector(".rail-notifications");
+    const openList = async () => {
+      if (!document.documentElement.classList.contains("rail-open")) (await wait(() => document.querySelector(".header .menu"), "menu")).click();
+      row().click();
+      await wait(() => !sheet.hidden, "the list");
+      return [...document.querySelectorAll("#sheet-actions button")];
+    };
+    const result = {};
+    await wait(() => document.getElementById("pair-code")?.value === window.__code, "pairing code");
+    document.querySelector('.pair button[type="submit"]').click();
+    await wait(() => row()?.querySelector(".rail-aside").textContent === "2", "the unread count");
+    result.list = (await openList()).map((button) => button.textContent);
+    document.querySelector("#sheet-actions button").click();
+    await wait(() => location.hash === "#/s/s-a1", "the conversation");
+    await wait(() => row().querySelector(".rail-aside").textContent === "1", "one left");
+    result.drawerClosed = !document.documentElement.classList.contains("rail-open");
+    await wait(() => document.querySelector(".header :is(.menu, .back)"), "the chat");
+    history.back();
+    const buttons = await openList();
+    buttons.at(-3).click();
+    await wait(() => row().querySelector(".rail-aside").textContent === "", "all read");
+    result.last = (await openList()).map((button) => button.textContent);
+    document.querySelector("#sheet-actions .cancel").click();
+    result.rowFits = row().getBoundingClientRect().width === document.querySelector(".rail-settings").getBoundingClientRect().width;
+    result.overflow = document.documentElement.scrollWidth - innerWidth;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return JSON.stringify(result);
+  })()`;
+  const items = [
+    { id: "n1", kind: "task.failed", sessionId: "s-a1", sessionTitle: "Fix login" },
+    { id: "n2", kind: "task.completed", sessionId: "s-b1", sessionTitle: "Second root chat" },
+    { id: "n3", kind: "task.failed", sessionId: "s-b1", sessionTitle: "Second root chat" },
+  ].map((item) => ({ ...item, turnId: item.id, createdAt: "2026-12-01T00:00:00Z", readAt: null }));
+  const read = (keep) => { for (const item of items) if (keep(item)) item.readAt = "2026-12-02T00:00:00Z"; return { ok: true }; };
+  const { result } = await runPhone(t, script, { scan: true, shot: "notifications", prepare: (fake) => fake.handlers.set({
+    [IPC.invoke.notificationList]: () => ({ notifications: structuredClone(items), unreadCount: items.filter((item) => !item.readAt).length }),
+    [IPC.invoke.notificationMarkRead]: ({ id }) => read((item) => item.id === id),
+    [IPC.invoke.notificationMarkAllRead]: () => read(() => true),
+  }, []) });
+  assert.equal(result.list.length, 5, "two failures, mark read, clear and cancel");
+  assert.match(result.list[0], /Fix login/);
+  assert.equal(result.drawerClosed, true);
+  assert.equal(result.last.length, 4, "nothing left to mark as read");
+  assert.equal(result.rowFits, true, "the button lines up with the links around it");
+  assert.ok(result.overflow <= 0);
+});
+
+test("a phone finds a message, moves its conversation, pauses the goal and merges the checkout", { timeout: 60_000 }, async (t) => {
+  const script = String.raw`(async () => {
+    const wait = async (read, label) => {
+      const deadline = performance.now() + 8000;
+      while (true) {
+        const value = read();
+        if (value) return value;
+        if (performance.now() > deadline) throw new Error("Timed out: " + label + " " + document.body.innerText.slice(0, 400));
+        await new Promise(requestAnimationFrame);
+      }
+    };
+    const sheet = document.getElementById("sheet");
+    const title = () => document.getElementById("sheet-title").textContent;
+    const pick = async (match, label) => (await wait(() => !sheet.hidden && [...document.querySelectorAll("#sheet-actions button")].find((button) => match.test(button.textContent)), label)).click();
+    const menu = async () => { (await wait(() => sheet.hidden && [...document.querySelectorAll(".header button[aria-haspopup]")].at(-1), "the menu button")).click(); };
+    const result = {};
+    await wait(() => document.getElementById("pair-code")?.value === window.__code, "pairing code");
+    document.querySelector('.pair button[type="submit"]').click();
+    await wait(() => document.getElementById("app").dataset.view === "compose", "home");
+    location.hash = "#/projects";
+    const search = await wait(() => document.getElementById("list-search"), "search");
+    search.value = "needle"; search.dispatchEvent(new Event("input"));
+    const hits = await wait(() => document.getElementById("section-messages"), "the message hits");
+    result.hits = [...hits.querySelectorAll(".row")].map((node) => node.querySelector(".row-title").textContent + "|" + node.querySelector(".row-meta").textContent);
+    hits.querySelector(".row-main").click();
+    await wait(() => location.hash === "#/s/s-a1", "the conversation");
+    await menu(); await pick(/Move to project|移动到项目/, "Move"); await pick(/^Beta$/, "Beta");
+    await wait(() => !document.getElementById("toast").hidden, "moved");
+    await menu(); await pick(/^(Goal|目标)$/, "Goal"); await wait(() => /Ship it/.test(title()), "the goal"); result.goal = title();
+    await pick(/^(Pause|暂停)$/, "Pause");
+    await menu(); await pick(/Merge into project|合并到项目/, "Merge into"); await wait(() => /main/.test(title()), "the preview"); result.preview = title();
+    await new Promise((resolve) => setTimeout(resolve, 300)); result.overflow = document.documentElement.scrollWidth - innerWidth;
+    await pick(/^(Merge|合并)$/, "Merge");
+    await wait(() => /2/.test(document.getElementById("toast").textContent), "merged");
+    return JSON.stringify(result);
+  })()`;
+  const received = [];
+  const goal = { sessionId: "s-a1", objective: "Ship it", status: "active", revision: 4 };
+  const { result } = await runPhone(t, script, { scan: true, shot: "session", prepare: (fake) => {
+    fake.sessions.find(({ id }) => id === "s-a1").worktree = { branch: "pi/fix" };
+    const call = fake.host.call.bind(fake.host);
+    fake.host.call = async (method, params) => (method === "search.sessions" ? { nextOffset: null, hits: ["s-a1", "s-ssh"].map((id) => ({
+      session: { id }, metadataMatch: false, messageCount: 1, matches: [{ messageId: "m", role: "user", createdAt: "", snippet: "a needle in " + id }],
+    })) } : call(method, params));
+    fake.handlers.set({
+      [IPC.invoke.sessionMoveProject]: () => ({ session: {} }),
+      [IPC.invoke.goalsGet]: () => ({ goal: { ...goal } }),
+      [IPC.invoke.goalsSetStatus]: ({ status }) => { goal.status = status; return { goal }; },
+      [IPC.invoke.worktreePreview]: () => ({ branch: "pi/fix", ownerBranch: "main", commits: [], files: [{ status: "M", path: "a" }, { status: "A", path: "b" }], conflict: false, previewToken: "seen" }),
+      [IPC.invoke.worktreeMerge]: () => ({ result: "merged", commits: 1, files: 2 }),
+    }, received);
+  } });
+  assert.deepEqual(result.hits, ["Fix login|a needle in s-a1"], "an SSH session is not listed");
+  assert.match(result.goal, /Ship it/);
+  assert.match(result.preview, /2.*main/);
+  assert.ok(result.overflow <= 0);
+  const sent = (channel) => received.filter(([name]) => name === channel).map(([, args]) => args[0]);
+  assert.deepEqual(sent(IPC.invoke.sessionMoveProject), [{ sessionId: "s-a1", projectPath: "/work/b" }]);
+  assert.deepEqual(sent(IPC.invoke.goalsSetStatus), [{ sessionId: "s-a1", status: "paused", expectedRevision: 4 }]);
+  assert.deepEqual(sent(IPC.invoke.worktreeMerge), [{ sessionId: "s-a1", previewToken: "seen" }], "exactly what was shown");
+});
+
+test("a phone uses the computer's browser: sees the page, taps, types and opens another tab", { timeout: 60_000 }, async (t) => {
+  const script = String.raw`(async () => {
+    const wait = async (read, label) => {
+      const deadline = performance.now() + 8000;
+      while (true) {
+        const value = read();
+        if (value) return value;
+        if (performance.now() > deadline) throw new Error("Timed out: " + label + " " + document.body.innerText.slice(0, 400));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    };
+    const get = (id) => document.getElementById(id);
+    const result = {};
+    await wait(() => get("pair-code")?.value === window.__code, "pairing code");
+    document.querySelector('.pair button[type="submit"]').click();
+    await wait(() => get("app").dataset.view === "compose", "home");
+    location.hash = "#/s/s-a1";
+    const menu = await wait(() => get("app").dataset.view === "chat:s-a1" && [...document.querySelectorAll(".header button[aria-haspopup]")].at(-1), "the menu button");
+    menu.click();
+    (await wait(() => !get("sheet").hidden && [...document.querySelectorAll("#sheet-actions button")].find((button) => /^(Browser|浏览器)$/.test(button.textContent)), "Browser")).click();
+    const picture = get("browser-picture");
+    await wait(() => !picture.hidden && picture.naturalWidth, "the page");
+    result.first = { address: get("browser-address").value, inert: get("app").inert, focus: get("browser").contains(document.activeElement) };
+    // The fixture picture is one pixel and these events have no real finger behind them.
+    picture.style.width = "300px"; picture.style.height = "400px"; picture.setPointerCapture = () => {};
+    const box = picture.getBoundingClientRect();
+    const pointer = (type, x, y) => picture.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: box.left + box.width * x, clientY: box.top + box.height * y }));
+    const seen = picture.src;
+    pointer("pointerdown", 0.5, 0.25); pointer("pointerup", 0.5, 0.25);
+    await wait(() => picture.src !== seen, "the tap in the next picture");
+    pointer("pointerdown", 0.5, 0.75); pointer("pointerup", 0.5, 0.25);
+    get("browser-text").value = "hello";
+    document.querySelector("#browser button[type=submit]").click();
+    [...document.querySelectorAll("#browser button")].at(-1).click();
+    result.small = [...document.querySelectorAll("#browser button, #browser input, #browser select")].filter((node) => !node.hidden && node.getBoundingClientRect().height < 44).length;
+    result.overflow = document.documentElement.scrollWidth - innerWidth;
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    [...document.querySelectorAll("#browser button")].find((button) => /^(New tab|新标签页)$/.test(button.getAttribute("aria-label"))).click();
+    result.empty = [picture.hidden, get("browser-note").textContent];
+    get("browser-address").value = "https://example.com/";
+    get("browser-address").form.requestSubmit();
+    await wait(() => get("browser-tabs").value === "tab-2" && !picture.hidden, "the new tab");
+    result.tabs = [...get("browser-tabs").options].map((option) => option.textContent);
+    get("browser").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    result.closed = [get("browser").hidden, get("app").inert, document.activeElement === menu || menu.isConnected === false];
+    [...document.querySelectorAll(".header button[aria-haspopup]")].at(-1).click();
+    [...document.querySelectorAll("#sheet-actions button")].find((button) => /^(Browser|浏览器)$/.test(button.textContent)).click();
+    await wait(() => !picture.hidden && picture.naturalWidth, "the page again");
+    return JSON.stringify(result);
+  })()`;
+  const { result, fake } = await runPhone(t, script, { scan: true, shot: "browser", prepare: ({ browser }) => {
+    const jpeg = Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==", "base64");
+    // Bytes after the end marker change the picture's tag, not how it looks.
+    browser.picture = () => Buffer.concat([jpeg, Buffer.from(String(browser.used.length))]);
+  } });
+  assert.deepEqual(result.first, { address: "http://localhost:3000/", inert: true, focus: true });
+  assert.equal(result.empty[0], true, "a new tab does not show the old page");
+  assert.match(result.empty[1], /Enter an address|输入网址/);
+  assert.deepEqual(result.tabs, ["Local app", "Opened"]);
+  assert.deepEqual([result.small, result.overflow > 0], [0, false]);
+  assert.deepEqual(result.closed, [true, false, true]);
+  const used = fake.browser.used.map(([method, params]) => [method, params?.type ?? params?.text]);
+  assert.deepEqual(used, [
+    ["Input.dispatchMouseEvent", "mouseMoved"], ["Input.dispatchMouseEvent", "mousePressed"], ["Input.dispatchMouseEvent", "mouseReleased"],
+    ["Input.dispatchMouseEvent", "mouseWheel"], ["Input.insertText", "hello"], ["Input.dispatchKeyEvent", "keyDown"], ["Input.dispatchKeyEvent", "keyUp"],
+  ], "in the order they were made");
+  assert.ok(fake.browser.used[3][1].deltaY > 0, "swiping up scrolls down");
+});
+
+test("a phone opens a plugin's page, uses it, sees it closed and opens it again", { timeout: 60_000 }, async (t) => {
+  const script = String.raw`(async () => {
+    const wait = async (read, label) => {
+      const deadline = performance.now() + 8000;
+      while (true) {
+        const value = read();
+        if (value) return value;
+        if (performance.now() > deadline) throw new Error("Timed out: " + label + " " + document.body.innerText.slice(0, 400));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    };
+    const get = (id) => document.getElementById(id);
+    const pick = async (match, label) => (await wait(() => !get("sheet").hidden && [...document.querySelectorAll("#sheet-actions button")].find((button) => match.test(button.textContent)), label)).click();
+    const result = {};
+    await wait(() => get("pair-code")?.value === window.__code, "pairing code");
+    document.querySelector('.pair button[type="submit"]').click();
+    await wait(() => get("app").dataset.view === "compose", "home");
+    location.hash = "#/s/s-a1";
+    (await wait(() => get("app").dataset.view === "chat:s-a1" && [...document.querySelectorAll(".header button[aria-haspopup]")].at(-1), "the menu")).click();
+    await pick(/^(Plugins|插件)$/, "Plugins");
+    await pick(/^Board/, "the list");
+    const picture = get("plugin-page-picture");
+    await wait(() => !picture.hidden && picture.naturalWidth, "the plugin's page");
+    result.title = get("plugin-page-title").textContent;
+    result.small = [...document.querySelectorAll("#plugin-page button, #plugin-page input")].filter((node) => !node.hidden && node.getBoundingClientRect().height < 44).length;
+    get("plugin-page-text").value = "hello"; document.querySelector("#plugin-page button[type=submit]").click();
+    const again = await wait(() => [...document.querySelectorAll("#plugin-page > .secondary")].find((button) => !button.hidden), "that it was closed");
+    result.closed = [picture.hidden, get("plugin-page-note").textContent];
+    again.click();
+    await wait(() => !picture.hidden && picture.naturalWidth && again.hidden, "the page again");
+    get("plugin-page").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    result.left = [get("plugin-page").hidden, get("app").inert];
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    return JSON.stringify(result);
+  })()`;
+  const jpeg = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==";
+  const opened = [];
+  const closed = [];
+  const typed = [];
+  let live = null;
+  const pluginUi = {
+    list: async () => ({ views: [{ pluginId: "acme.board", viewId: "board", title: "Board", pluginName: "Acme" }], panels: [{ pluginId: "acme.timer", title: "Timer" }] }),
+    openView: async (_device, input) => { opened.push(input); live = `page-${opened.length}`; return { pageId: live, title: "Board" }; },
+    page: (_device, pageId) => {
+      if (pageId !== live) throw Object.assign(new Error("closed"), { errorCode: "NOT_FOUND" });
+      return { title: "Board", cdp: async (method, params) => { if (method === "Input.insertText") { typed.push(params.text); live = null; } return { data: jpeg }; } };
+    },
+    close: (_device, pageId) => { closed.push(pageId); }, drop() {},
+  };
+  const { result } = await runPhone(t, script, { scan: true, pluginUi });
+  assert.equal(result.title, "Board · Acme");
+  assert.equal(result.small, 0);
+  assert.equal(result.closed[0], true, "a closed page leaves no picture");
+  assert.match(result.closed[1], /closed on the computer|已在电脑上关闭/);
+  assert.deepEqual(result.left, [true, false]);
+  assert.deepEqual(typed, ["hello"]);
+  assert.equal(opened.length, 2);
+  const { width, height, ...target } = opened[0];
+  assert.deepEqual(target, { sessionId: "s-a1", pluginId: "acme.board", viewId: "board" });
+  assert.ok(width > 300 && width <= 390 && height > 400 && height < 844, `laid out for the phone: ${width}x${height}`);
+  assert.ok(closed.includes("page-2"), "leaving closes the page on the computer");
+});
+
 test("a first message with a file survives a failed start and makes one conversation", { timeout: 60_000 }, async (t) => {
   const script = String.raw`(async () => {
+    ${trackLinks}
     const wait = async (read, label) => {
       const deadline = performance.now() + 8000;
       while (true) {
@@ -912,13 +1576,14 @@ test("a first message with a file survives a failed start and makes one conversa
     tap(q('.pair button[type="submit"]'));
     await wait(() => view() === "compose" && q("#composer-attach"), "new conversation page");
     const attempts = [];
-    const request = window.fetch.bind(window);
-    window.fetch = (path, options) => {
-      if (path === "/v1/sessions" && options.method === "POST") {
-        attempts.push(options.headers["Idempotency-Key"]);
-        if (attempts.length === 1) return Promise.reject(new Error("fixture network loss"));
+    const link = links.at(-1);
+    const { call } = link;
+    link.call = (operation, params, key) => {
+      if (operation === "session/create") {
+        attempts.push(key);
+        if (attempts.length === 1) return Promise.reject(Object.assign(new Error("fixture network loss"), { code: "HOST_DISCONNECTED" }));
       }
-      return request(path, options);
+      return call(operation, params, key);
     };
     const picker = q("#composer-files");
     picker.click = () => {

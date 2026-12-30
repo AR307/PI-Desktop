@@ -47,5 +47,5 @@ test("the development selector permits Vite scripts without relaxing packaged sc
   assert.match(html, /script-src 'self' 'unsafe-inline';/);
   assert.match(html, /connect-src 'self' ws:\/\/localhost:\* ws:\/\/127\.0\.0\.1:\*;/);
   const buildPolicy = config.config.renderer.plugins.find(plugin => plugin.name === "pi-tighten-csp");
-  assert.match(buildPolicy.transformIndexHtml(source), /script-src 'self';/);
+  assert.match(buildPolicy.transformIndexHtml(source, { filename }), /script-src 'self';/);
 });

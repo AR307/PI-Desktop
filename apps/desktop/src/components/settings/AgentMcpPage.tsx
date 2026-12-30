@@ -7,6 +7,8 @@ import {
   type McpServerStatus,
 } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
+import { isRemoteClient } from "../../lib/client-surface";
+import { useRemoteMcpLogin } from "./useRemoteMcpLogin";
 import {
   capabilityQuery,
   deriveProjectOverrides,
@@ -346,8 +348,13 @@ export function AgentMcpPage() {
     }
   };
 
+  const remoteLogin = useRemoteMcpLogin(() => {
+    showToast(t("extensions.mcp.oauthBadge"), { variant: "success" });
+    void load();
+  });
   const authorizeServer = async (server: McpServerRecord, level: AgentCapabilityLevel) => {
     if (authorizingId || pendingOAuthRef.current) return;
+    if (isRemoteClient()) return remoteLogin.start(server, levelQuery(level));
     setAuthorizingId(rowKey(level, server.id));
     let activeLoginId: string | null = null;
     let unsubscribed = false;
@@ -915,6 +922,7 @@ export function AgentMcpPage() {
           }}
         />
       ) : null}
+      {remoteLogin.dialog}
     </AgentCapabilityPage>
   );
 }

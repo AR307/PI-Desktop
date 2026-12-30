@@ -3,7 +3,7 @@ import { open } from "node:fs/promises";
 import { RacpError } from "@pi-desktop/agent-host";
 import type { HostRpc } from "@pi-desktop/host-runtime";
 import { MOBILE_ATTACHMENT_CHUNK_BYTES, RACP_DEFAULT_LIMITS, type AgentPromptAttachment, type ImageGenerationResult, type MessageAttachment, type MobileAttachmentRef, type SessionDetail } from "@pi-desktop/shared";
-import { ensureAttachmentBlob, resolvePromptPath } from "../prompt-attachments";
+import { ensureAttachmentBlob, resolvePromptPath } from "@pi-desktop/host-runtime";
 import { integer, object, string } from "./validation";
 
 type Upload = { sessionId: string; metadata: MobileAttachmentRef; chunks: Buffer[]; offset: number };

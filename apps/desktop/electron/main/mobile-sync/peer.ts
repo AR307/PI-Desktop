@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { approvalForPrincipal, RacpError, type AgentHost, type Principal } from "@pi-desktop/agent-host";
 import { toRacpItem, type HostRpc } from "@pi-desktop/host-runtime";
-import { encodeFrame, errorObjectFrom, isRequest, parseFrame } from "@pi-desktop/racp/framing";
+import { encodeFrame, errorObjectFrom, isRequest, parseFrame } from "@pi-desktop/shared/racp-jsonrpc";
 import {
   APP_VERSION, MOBILE_ATTACHMENT_CHUNK_BYTES, MOBILE_ITEM_CONTENT_LIMIT, MOBILE_SESSION_ACTIVITY_NOTIFICATION,
   RACP_PERMISSION_MODES, RACP_DEFAULT_LIMITS, RACP_DEFAULT_POLICY, RACP_EVENT_NOTIFICATION, RACP_PROTOCOL_VERSION, RACP_SUBSCRIPTION_CLOSED_NOTIFICATION,

@@ -62,7 +62,7 @@ type UseComposerModelMenuOptions = {
   controlsBlocked: boolean;
   configureActiveSession: (configuration: {
     mode: Mode; providerId?: string; modelId?: string; thinkingLevel: SessionThinkingLevel; fast?: boolean; ultra?: boolean;
-  }) => Promise<void>;
+  }, targetSessionId?: string | null) => Promise<void>;
   imageSelection?: { providerId?: string; modelId?: string };
   onSelectImage?: (selection: { providerId: string; modelId: string }) => Promise<void>;
 };
@@ -123,8 +123,10 @@ export function useComposerModelMenu({
   const rootMenuRef = useRef<HTMLDivElement>(null);
   const modelSearchRef = useRef<HTMLInputElement>(null);
   const modelListRef = useRef<HTMLDivElement>(null);
+  const loadedEndpoints = useRef(new Map<string, string | undefined>());
   const thinkingConfigRef = useRef({
     mode,
+    activeSessionId,
     providerId: provider?.id,
     modelId,
     configureActiveSession,
@@ -133,6 +135,7 @@ export function useComposerModelMenu({
   });
   thinkingConfigRef.current = {
     mode,
+    activeSessionId,
     providerId: provider?.id,
     modelId,
     configureActiveSession,
@@ -152,7 +155,7 @@ export function useComposerModelMenu({
           modelId: current.modelId,
           thinkingLevel: level === "ultra" ? current.thinkingLevel : level,
           ultra: level === "ultra",
-        });
+        }, current.activeSessionId);
       },
       onError: (error) => {
         const current = thinkingConfigRef.current;
@@ -327,7 +330,12 @@ export function useComposerModelMenu({
     if (!open) return;
     for (const candidate of providers) {
       if (isChatProviderReady(candidate) && candidate.authKind !== "mirrorcoding") {
+        const endpoints = loadedEndpoints.current;
+        if (endpoints.has(candidate.id) && endpoints.get(candidate.id) === candidate.baseUrl) continue;
+        endpoints.set(candidate.id, candidate.baseUrl);
         void loadProviderModels(candidate.id);
+      } else {
+        loadedEndpoints.current.delete(candidate.id);
       }
     }
   }, [loadProviderModels, open, providers]);
@@ -335,6 +343,7 @@ export function useComposerModelMenu({
   useEffect(() => {
     if (open) return;
     setView("root");
+    loadedEndpoints.current.clear();
     setSection(null);
     setSectionStep(0);
     setQuery("");
@@ -386,6 +395,7 @@ export function useComposerModelMenu({
       showView("group");
       return;
     }
+    const clickedSessionId = activeSessionId;
     thinkingQueueRef.current?.invalidate();
     await thinkingQueueRef.current?.idle();
     // A pure image-generation endpoint cannot be selected for chat; a
@@ -441,7 +451,7 @@ export function useComposerModelMenu({
         thinkingLevel: nextThinkingLevel,
         ultra: ultra && !selectionChanged,
         fast: fast && !selectionChanged && nextFastAvailable,
-      });
+      }, clickedSessionId);
       if (fast && (selectionChanged || !nextFastAvailable)) showToast(t(selectionChanged ? "mirrorCoding.fastReset" : "mirrorCoding.fastDisabled"));
       setQuery("");
       setView(candidate.mirrorCoding ? "group" : "root");

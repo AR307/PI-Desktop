@@ -15,10 +15,12 @@ import { ThinkingLevelSlider } from "./ThinkingLevelSlider";
 import { ComposerClaudeCache } from "./ComposerClaudeCache";
 import { GroupDetectionStatus } from "./GroupDetectionStatus";
 import { useGroupDetection } from "./hooks/useGroupDetection";
+import type { ContextScrubOptions } from "./ModelContextScrub";
 
 type ModelMenuController = ReturnType<typeof useComposerModelMenu>;
 
 export type ComposerModelPickerProps = {
+  contextScrub?: ContextScrubOptions & { capped: boolean };
   t: TFunction;
   controller: ModelMenuController;
   modelLabel: string;
@@ -37,6 +39,7 @@ export type ComposerModelPickerProps = {
 
 /** Model/reasoning picker with its keyboard and focus contract intact. */
 export function ComposerModelPicker({
+  contextScrub,
   t,
   controller,
   modelLabel,
@@ -124,6 +127,7 @@ export function ComposerModelPicker({
             {imageMode ? <IconImage size={14} /> : <IconBot size={14} />}
           </span>
           <span className="composer-model-thinking-model">{modelLabel}</span>
+          {contextScrub?.capped && <span className="model-context-dot" aria-hidden="true" />}
           {!imageMode && thinkingLevel !== "off" ? (
             <span className="composer-model-thinking-level">{thinkingLabel}</span>
           ) : null}
@@ -169,6 +173,7 @@ export function ComposerModelPicker({
             </div>
         </> : <ComposerModelList
 
+          scrub={controlsBlocked ? undefined : contextScrub}
           t={t} query={query} setQuery={setQuery}
           modelSearchRef={modelSearchRef} modelListRef={modelListRef}
           modelGroups={modelGroups} modelHighlight={modelHighlight}

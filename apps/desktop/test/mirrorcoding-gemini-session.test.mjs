@@ -34,6 +34,15 @@ await build({
     resolveDir: root,
   },
   outfile: bundle,
+  plugins: [{
+    name: "electron-proxy-boundary",
+    setup(builder) {
+      builder.onResolve({ filter: /^electron$/ }, () => ({ path: "electron", namespace: "fixture" }));
+      builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
+        contents: "export const app = {}, net = {}, session = {};",
+      }));
+    },
+  }],
   bundle: true,
   platform: "node",
   format: "esm",

@@ -3,13 +3,19 @@ import { defineConfig } from "electron-vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import type { Plugin } from "vite";
+import { bundleLanWebUiClient } from "./webui/bundle.mjs";
 
 // Dev needs 'unsafe-eval' for vite HMR tooling; production must not ship it.
 function tightenCsp(): Plugin {
   return {
     name: "pi-tighten-csp",
     apply: "build",
-    transformIndexHtml(html) {
+    transformIndexHtml(html, { filename }) {
+      if (filename.endsWith("computer-cursor.html")) {
+        return html
+          .replace(/script-src [^;]*;/, "script-src 'self';")
+          .replace(/connect-src [^;]*;/, "connect-src 'none';");
+      }
       return html
         .replace(" 'unsafe-eval'", "")
         .replace(
@@ -77,9 +83,19 @@ function dedupeMainPackages(): Plugin {
   };
 }
 
+/** Main serves the WebUI's RACP client as `/racp.js` without a build step of its own. */
+function lanWebUiClient(): Plugin {
+  const id = "virtual:lan-webui-client";
+  return {
+    name: "pi-lan-webui-client",
+    resolveId: (source) => (source === id ? `\0${id}` : null),
+    load: async (source) => (source === `\0${id}` ? `export default ${JSON.stringify(await bundleLanWebUiClient())};` : null),
+  };
+}
+
 export default defineConfig({
   main: {
-    plugins: [dedupeMainPackages()],
+    plugins: [dedupeMainPackages(), lanWebUiClient()],
     // `ws` loads its optional native accelerators (bufferutil, utf-8-validate)
     // inside `require` + try/catch and falls back to its own JavaScript
     // implementation when they are absent. A bundle cannot fail a require, and
@@ -149,10 +165,16 @@ export default defineConfig({
       // plain Vite. Enabling esbuild minification roughly halves the emitted
       // renderer chunks with no behavior change.
       minify: "esbuild",
+      // Electron loads renderer chunks from local disk/asar, and lazy vendor
+      // bundles (Shiki grammars, Mermaid) exceed Vite's 500 kB web default.
+      chunkSizeWarningLimit: 1000,
       rollupOptions: {
         input: {
           index: resolve(__dirname, "index.html"),
           screenshot: resolve(__dirname, "screenshot.html"),
+          "computer-cursor": resolve(__dirname, "computer-cursor.html"),
+          // Served to paired browsers by the LAN and Public WebUI listeners.
+          "webui-settings": resolve(__dirname, "webui-settings.html"),
         },
       },
     },

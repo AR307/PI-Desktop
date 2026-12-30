@@ -1,4 +1,3 @@
-import { shell } from "electron";
 import type { SessionSummary } from "@pi-desktop/shared";
 import type { HostProcess } from "../host-process";
 import type { AgentIpcDependencies } from "../ipc/agent-ipc";
@@ -30,6 +29,7 @@ export async function submitSideChatQueue<T>(id: string, submit: () => Promise<T
 
 async function recycleAndClose(host: HostProcess, sessionId: string): Promise<void> {
   const { paths } = await host.call<{ paths: string[] }>("sideChat.cleanupPaths", { sessionId });
+  const { shell } = await import("electron");
   for (const path of paths) await shell.trashItem(path);
   await host.call("sideChat.close", { sessionId });
 }

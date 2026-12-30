@@ -37,8 +37,8 @@ export function shouldHandOffDelegations(
 
 export function delegationHandoffGuidance(ultra: boolean): string {
   return ultra
-    ? "After a successful Task batch, the runtime ends this parent turn normally. Workers keep running; their reports silently wake you to integrate the results. Do not poll TaskWait/TaskList or invent more work to stay busy. Put every independent worker for this dispatch in the same Task-only batch."
-    : "You may keep working or end your turn while delegates run. Use TaskWait when the next step needs a report; their reports are delivered automatically. TaskStop explicitly cancels a delegate.";
+    ? "After a successful Task batch, the runtime ends this parent turn normally. Workers keep running; their reports silently wake you to integrate the results. Do not poll TaskList or invent more work to stay busy. Put every independent worker for this dispatch in the same Task-only batch."
+    : "Continue independent work or end this turn while delegates run. Reports are delivered automatically; do not poll. TaskStop explicitly cancels a delegate.";
 }
 
 export function isSubagentThinkingLevel(value: unknown): value is SessionThinkingLevel {

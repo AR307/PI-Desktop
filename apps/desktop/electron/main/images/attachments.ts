@@ -1,5 +1,5 @@
 import type { GeneratedImage, ImageOutput } from "@pi-desktop/shared";
-import { ensureAttachmentBlob } from "../prompt-attachments";
+import { ensureAttachmentBlob } from "@pi-desktop/host-runtime";
 
 /** Downloads are anonymous. A failed download is retried without regenerating. */
 export async function persistGeneratedImage(dataDir: string, output: ImageOutput, id: string, signal: AbortSignal): Promise<GeneratedImage> {

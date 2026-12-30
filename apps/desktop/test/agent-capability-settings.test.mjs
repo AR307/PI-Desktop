@@ -49,7 +49,7 @@ test("bundled skill activation validates the catalog and writes host-owned state
 
 test("skills and MCP filter one list by level instead of stacking two sections", () => {
   for (const source of [skills, mcp]) {
-    assert.match(source, /useAgentProjects\(\)/);
+    assert.match(source, /useAgentProjects\((?:\{ includeRemote: true \})?\)/);
     assert.match(source, /AgentProjectPicker/);
     assert.match(source, /level: "global"/);
     assert.match(source, /level: "project"/);
@@ -553,7 +553,7 @@ test("MCP OAuth subscribe is owned by a ref cleaned up on unmount", () => {
   assert.match(mcp, /useEffect\(\(\) => \{/);
   assert.match(mcp, /pendingOAuthRef\.current\?\.unsubscribe\(\)/);
   assert.match(mcp, /api\.onMcpOAuth\(/);
-  assert.match(mcpIpc, /oauth\.start\(server\.id, server\.url, server\)/);
+  assert.match(mcpIpc, /oauth\.start\(server\.id, server\.url, server[,)]/);
 });
 
 test("MCP OAuth error events use localized recovery copy when available", () => {

@@ -34,6 +34,7 @@ const preloadSource = read("electron/preload/plugin-panel.ts");
 const mainSource = readMainSourceSync();
 const pluginIpcSource = readMainModuleSync("ipc/plugin-ipc.ts");
 const pluginServicesSource = readMainModuleSync("services/plugin-services.ts");
+const pluginHostEventsSource = read("electron/main/services/plugin-host-events.ts");
 const pluginLifecycleSource = `${pluginIpcSource}\n${pluginServicesSource}`;
 
 test("a plugin view is addressed by plugin id and view id", () => {
@@ -178,7 +179,8 @@ test("a docked view is as isolated as a detached panel window", () => {
   assert.match(viewHostSource, /applyPluginEgressPolicy\(ses, \{/);
   // Same persisted partition: a plugin's storage is one thing regardless of
   // where its page is shown.
-  assert.match(panelHostSource, /export function pluginSessionPartition/);
+  assert.match(panelHostSource, /export \{ pluginSessionPartition \} from "\.\/plugin-partition"/);
+  assert.match(read("electron/main/plugin-partition.ts"), /export function pluginSessionPartition/);
   assert.match(viewHostSource, /session\.fromPartition\(pluginSessionPartition\(/);
   assert.match(viewHostSource, /sandbox: true/);
   assert.match(viewHostSource, /contextIsolation: true/);
@@ -238,9 +240,11 @@ test("only one view is attached at a time and the cache is bounded", () => {
 test("views are dropped when the plugin behind them goes away", () => {
   assert.match(viewHostSource, /closePlugin\(pluginId: string\)/);
   for (const reason of ["crash", "reload", "disable", "uninstall"]) {
-    const source = reason === "crash" || reason === "reload"
-      ? pluginServicesSource
-      : pluginIpcSource;
+    const source = reason === "crash"
+      ? pluginHostEventsSource
+      : reason === "reload"
+        ? pluginServicesSource
+        : pluginIpcSource;
     const index = source.indexOf(`reason: "${reason}"`);
     assert.ok(index > 0, `expected a ${reason} notification`);
     const before = source.slice(Math.max(0, index - 900), index);
@@ -260,11 +264,13 @@ test("the view list is filtered by permission, scope, and entry existence", () =
     mainSource.indexOf("handle(IPC.invoke.pluginViews"),
   );
   const body = handler.slice(0, handler.indexOf("\n  handle("));
-  assert.match(body, /permissions\.has\("ui\.view"\)/);
+  const catalog = read("electron/main/plugin-view-catalog.ts");
+  assert.match(catalog, /permissions\.has\("ui\.view"\)/);
   // Unlike themes, a view is something a plugin does inside a project, so a
   // project-scoped plugin must not offer it elsewhere.
-  assert.match(body, /pluginActiveInProject\(pluginId, workspacePath\)/);
-  assert.match(body, /existsSync\(join\(loaded\.path, view\.entry\)\)/);
+  assert.match(body, /projectPath = currentWorkspacePath\(\)[\s\S]*activeIn: \(pluginId\) => pluginActiveInProject\(pluginId, projectPath\)/);
+  assert.match(catalog, /!activeIn\(pluginId\)\) continue/);
+  assert.match(catalog, /existsSync\(join\(loaded\.path, view\.entry\)\)/);
   // Opening re-checks everything the list checked: the renderer is not the
   // authority on what a plugin may show.
   const open = mainSource.slice(mainSource.indexOf("IPC.invoke.pluginViewOpen"));
@@ -318,7 +324,9 @@ test("docked views follow the app's type scale and the window zoom", () => {
   assert.match(viewHostSource, /wc\.setZoomFactor\(zoom\)/);
   // Every fresh document re-applies it, so a reload or a navigation cannot
   // leave a plugin page at its author size.
-  assert.match(viewHostSource, /wc\.on\("dom-ready", \(\) => this\.applyZoom\(wc, this\.viewZoom\(\)\)\)/);
+  // A page of a paired device is laid out for that device instead.
+  assert.match(viewHostSource, /zoom = \(\) => \(request\.remote \? 1 : this\.viewZoom\(\)\)/);
+  assert.match(viewHostSource, /wc\.on\("dom-ready", \(\) => this\.applyZoom\(wc, zoom\(\)\)\)/);
   // The browser guest is placed from chrome CSS pixels, so the surface carries
   // the factor the chrome is painting at.
   assert.match(viewHostSource, /scale: this\.viewZoom\(\)/);

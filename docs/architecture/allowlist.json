@@ -1,5 +1,7 @@
 {
   "typescript": {
+    "packages/agent-runtime/src/context-strategy.test.ts": "Unmodified upstream context-strategy regression suite imported at ba146ffe2. Keep the shared replacement fixtures and their assertions together.",
+    "packages/agent-runtime/src/subagent-scheduler.test.ts": "Unmodified upstream scheduler suite imported at ba146ffe2. Its lifecycle and delivery cases share an in-process delegation harness.",
     "apps/desktop/electron/main/bootstrap/window.ts": "Existing window lifecycle extraction from the main-process facade; further decomposition is outside this follow-up scope.",
     "packages/agent-runtime/src/native-pi-session.test.ts": "Native Pi continuation regression coverage is kept with the source boundary while the protocol and fixture contract stabilise; split by lifecycle once the native adapter surface settles.",
     "packages/agent-runtime/src/native-pi-session.ts": "Native Pi discovery, immutable projection, guarded continuation, and fork publication share one sidecar-private source boundary; split by lifecycle once the native adapter contract stabilises without widening path ownership.",

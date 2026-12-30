@@ -1,4 +1,4 @@
-import { RacpClient, type ClientTransport, type RacpClientState } from "@pi-desktop/racp/client";
+import { RacpClient, type ClientTransport, type RacpClientState } from "@pi-desktop/racp-client";
 import { APP_VERSION, MOBILE_SESSION_ACTIVITY_NOTIFICATION } from "@pi-desktop/shared";
 import type { MobileDirectoryPage, MobileSessionActivity, MobileSessionChangesPage, MobileSessionHistoryPage, MobileModelCatalog, MobileSession, MobileSessionConfiguration, MobileSessionSnapshot, MobileSessionState, RacpCursor, RacpEventEnvelope, MobileSessionConfigureInput, UiMessage } from "@pi-desktop/shared";
 import type { MobileAccount } from "./account";

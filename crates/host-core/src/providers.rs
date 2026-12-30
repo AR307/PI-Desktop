@@ -12,6 +12,7 @@ pub(crate) use crate::secrets::{
 };
 
 mod catalog;
+mod context_percent;
 mod credentials;
 mod mirrorcoding;
 mod model;
@@ -20,6 +21,7 @@ mod repository;
 mod validation;
 
 pub use catalog::{cache_discovered_models, list_models};
+pub use context_percent::{set_model_context_percent, ModelContextPercentInput};
 pub use credentials::get_secret_for_provider;
 pub use mirrorcoding::{sync_mirrorcoding, MirrorCodingGroupSync, MirrorCodingProviderSync};
 pub use model::{

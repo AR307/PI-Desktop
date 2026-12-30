@@ -1,4 +1,4 @@
-import type { RacpClientState } from "@pi-desktop/racp/client";
+import type { RacpClientState } from "@pi-desktop/racp-client";
 import type { MobileAttention, MobileDirectoryPage, MobileGrant, MobileSession, MobileSessionActivity, RacpEventEnvelope } from "@pi-desktop/shared";
 import type { MobileAccount, MobileDevice } from "../services/account";
 import { readDirectory, saveDirectory } from "../services/account-cache";

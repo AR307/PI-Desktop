@@ -55,7 +55,14 @@ export type MessageUsageCost = {
   total: number;
 };
 
+export type ModelCall = {
+  durationMs: number;
+  firstTokenMs?: number;
+  stopReason?: "stop" | "length" | "toolUse" | "error" | "aborted" | "deferred";
+};
+
 export type UsageProvenance = {
+  modelCall?: ModelCall;
   /** Identifies one physical request, not a tool, artifact, or logical retry group. */
   operationId?: string;
   usageOrigin?: "pi" | "legacy";
@@ -104,6 +111,7 @@ export type SessionUsageCost = {
 };
 
 export { addUsage, contextOccupancyTokens, withUsageIdentity } from "../message-usage.js";
+export { summarizeModelCalls, summarizeMessageUsage, summarizeUsageRows } from "../model-statistics.js";
 
 export type MessageAttachment = {
   localReference?: string;
@@ -199,12 +207,6 @@ export type UiMessage = {
   error?: AppError;
   responseDiagnostics?: ResponseDiagnostics;
   assistantReplay?: AssistantReplay;
-  /** Stable regenerate-family key shared across rewritten user prompts. */
-  revisionRootId?: string;
-  /** Total regenerate variants for this user root turn. */
-  revisionCount?: number;
-  /** 1-based active variant index for this user root turn. */
-  activeRevision?: number;
   /**
    * Original text for an expanded slash template or explicit Skill invocation;
    * `content` holds the expanded text the model sees (D123, ADR 0219).

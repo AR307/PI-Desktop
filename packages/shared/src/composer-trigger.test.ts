@@ -3,6 +3,7 @@ import {
   applyCompletion,
   composeMentionPrompt,
   detectTrigger,
+  removeCompletionToken,
   findAgentMentions,
   findSkillMentions,
   fileReferenceLabel,
@@ -25,6 +26,13 @@ it("serializes agent mentions and saved line references in the same draft", () =
   expect(text).toContain("@reviewer explain /project/sample.txt (2:3)");
   expect(text).not.toContain("\uE001");
   expect(text).not.toContain("\uE002");
+});
+
+it("recognizes non-breaking spaces inserted by Chromium after inline chips", () => {
+  for (const [token, mode] of [["@review", "file"], ['@"my file', "file"], ["/review", "slash"]]) {
+    const draft = `\uE001\u00a0${token}`;
+    expect(detectTrigger(draft, draft.length)).toMatchObject({ mode, tokenStart: 2, tokenEnd: draft.length });
+  }
 });
 
 describe("splitComposerDirectoryPrompt", () => {
@@ -83,6 +91,17 @@ describe("detectTrigger — slash mode", () => {
     expect(detectTrigger("hi /cmd", 7)).toMatchObject({ tokenStart: 3, query: "cmd" });
     expect(detectTrigger("hi\n/cmd", 7)).toMatchObject({ tokenStart: 3, query: "cmd" });
     expect(detectTrigger("https://example.com", 8)).toBeNull();
+    expect(detectTrigger("\uE001/goal", 6)).toMatchObject({ mode: "slash", tokenStart: 1, query: "goal" });
+    expect(detectTrigger("光标位置不改变/goal", 12)).toMatchObject({ mode: "slash", tokenStart: 7, query: "goal" });
+    expect(detectTrigger("src/goal", 8)).toBeNull();
+  });
+
+  it("strips task chip tokens cleanly from serialized prompt text", () => {
+    expect(
+      serializeInlineComposerFileReferences("\uE001Implement auth", [
+        { path: "plan", kind: "task", token: "\uE001" },
+      ]),
+    ).toBe("Implement auth");
   });
 });
 
@@ -189,6 +208,17 @@ describe("insert formatting", () => {
   it("leaves directories open for continued completion", () => {
     expect(formatFileInsert("src", "dir")).toBe("@src/");
     expect(formatFileInsert("my dir", "dir")).toBe('@"my dir/');
+  });
+});
+
+describe("removeCompletionToken", () => {
+  it("removes an inline task token and its trailing separator without losing surrounding text", () => {
+    const value = "prefix /goal suffix";
+    const trigger = detectTrigger(value, 12)!;
+    expect(removeCompletionToken(value, trigger, true)).toEqual({
+      value: "prefix suffix",
+      cursor: 7,
+    });
   });
 });
 
@@ -374,9 +404,10 @@ describe("agent mentions (ADR 0346)", () => {
     expect(findSkillMentions(text, new Map([["skill:review", "review"]])).map(m => m.id)).toEqual(["review"]);
   });
 
-  it("keeps the file serialization byte-for-byte unchanged", () => {
+  it("separates inline file chips from adjoining words without doubling whitespace", () => {
     const file = { path: "src/a.ts", kind: "file", token: "\ue011" };
-    expect(serializeInlineComposerFileReferences("see\ue011now", [file])).toBe("see@src/a.ts now");
+    expect(serializeInlineComposerFileReferences("see\ue011now", [file])).toBe("see @src/a.ts now");
+    expect(serializeInlineComposerFileReferences("see \ue011 now", [file])).toBe("see @src/a.ts now");
   });
 
   it("prompts a Task call and keeps the addressed body", () => {

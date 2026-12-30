@@ -8,6 +8,9 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const transcriptSource = await readTranscriptSource();
+const delegationSource = await readFile(
+  new URL("../../../packages/agent-runtime/src/delegation-message.ts", import.meta.url), "utf8",
+);
 const runtimeSource = await readFile(
   new URL("../../../packages/agent-runtime/src/runtime.ts", import.meta.url),
   "utf8",
@@ -59,7 +62,7 @@ test("a delegation card reads its outcome from the lifecycle rows", () => {
   assert.match(topologySource, /payload\.delegations/);
   assert.match(topologySource, /payload\.stopped/);
   assert.match(topologySource, /statuses\.set\(id, status\)/);
-  assert.doesNotMatch(topologySource, /turnLive/);
+  assert.match(topologySource, /options\?\.liveSubagents\?\.get\(id\)/);
   assert.match(
     topologySource,
     /const settled = statuses\?\.get\(delegationId\);\s*\n\s*if \(settled\) return settled;/,
@@ -73,7 +76,7 @@ test("a delegation card reads its outcome from the lifecycle rows", () => {
   // Delegates remain live across replies split by steering in the same runtime turn.
   assert.match(
     transcriptSource,
-    /collectDelegationStatuses[(]delegationItems[)]/,
+    /collectDelegationStatuses\(delegationItems, \{\s*turnLive: isActive \|\| delegationsLive === true,\s*liveSubagents,\s*\}\)/,
   );
   assert.match(transcriptSource, /const tools = reuseReferences\(toolsRef\.current, summary\.tools\)/);
   assert.match(transcriptSource, /delegationItems = useMemo\(\(\) => tools\.map/);
@@ -174,10 +177,10 @@ test("a Task node shows the effective model after the subagent name", () => {
 test("a Task node and detail header show the effective thinking level", () => {
   assert.match(
     runtimeSource,
-    /modelId: provider\.modelId,\s*\n\s*thinkingLevel,/,
+    /modelId: provider\.modelId,\s*modelKey: providerKey,\s*groupId: provider\.mirrorCodingGroupId,\s*thinkingLevel,/,
   );
   assert.match(
-    runtimeSource,
+    delegationSource,
     /modelId: record\.modelId,[\s\S]*?modelKey: record\.modelKey,[\s\S]*?groupId: record\.groupId,[\s\S]*?thinkingLevel: record\.thinkingLevel,/,
   );
   assert.match(transcriptSource, /function delegateThinkingLevel\(message: UiMessage\)/);
