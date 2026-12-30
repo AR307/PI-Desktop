@@ -10,6 +10,8 @@
 - Seed completed onboarding only for isolated Expert and demo profiles.
   Exercise all three composer modes, the visible phone authorization button
   and distinct comparison frames. Use native paths in the clone fixture.
+- Measure plugin slot history against the source directories present at
+  the PR base, including revisions before the desktop shared folder.
 - Use the upstream Host schema through v46 and build macOS with Rust 1.93.
 
 ## MirrorCoding desktop release channel
