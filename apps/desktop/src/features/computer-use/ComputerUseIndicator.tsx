@@ -21,9 +21,10 @@ export function ComputerUseIndicator({
   sessionId,
   abort,
 }: {
-  sessionId: string | null;
+  /** `undefined` when no conversation is shown: Stop then ends the grant's own turn. */
+  sessionId: string | null | undefined;
   /** Aborts the active session's turn. Stop is not just a revoke. */
-  abort: () => Promise<void>;
+  abort: (sessionId: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
   // Read the switch here rather than threading it through the composer: the
@@ -32,22 +33,25 @@ export function ComputerUseIndicator({
   const [grant, setGrant] = useState<ComputerGrantView | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => computerUseApi.onGrantChanged(setGrant), []);
-
   useEffect(() => {
     if (!enabled) {
       setGrant(null);
       return;
     }
-    let cancelled = false;
+    let initialReadPending = true;
+    const unsubscribe = computerUseApi.onGrantChanged((next) => {
+      initialReadPending = false;
+      setGrant(next);
+    });
     void computerUseApi
       .grant()
       .then((result) => {
-        if (!cancelled) setGrant(result.grant);
+        if (initialReadPending) setGrant(result.grant);
       })
       .catch(() => undefined);
     return () => {
-      cancelled = true;
+      initialReadPending = false;
+      unsubscribe();
     };
   }, [enabled]);
 
@@ -58,7 +62,7 @@ export function ComputerUseIndicator({
       setGrant(null);
       // Only the turn the user is looking at: aborting someone else's session
       // from this button would stop work they never asked to stop.
-      if (grant && sessionId && grant.sessionId === sessionId) await abort().catch(() => undefined);
+      if (grant && (sessionId === undefined || (sessionId && grant.sessionId === sessionId))) await abort(grant.sessionId).catch(() => undefined);
     } finally {
       setBusy(false);
     }
@@ -68,16 +72,18 @@ export function ComputerUseIndicator({
 
   return (
     <div className="computer-use-indicator" role="status">
-      <IconMonitor size={14} aria-hidden="true" />
-      <span className="computer-use-indicator-target">{grant.targetLabel}</span>
-      <Badge tone={grant.capture === "a11y-and-pixels" ? "warning" : "neutral"}>
-        {grant.capture === "a11y-and-pixels"
-          ? t("computerUse.captureWithPixels")
-          : t("computerUse.captureA11yOnly")}
-      </Badge>
-      <span className="computer-use-indicator-budget">
-        {t("computerUse.stepsLeft", { count: grant.remainingBudget })}
-      </span>
+      <div className="computer-use-indicator-details">
+        <IconMonitor size={14} aria-hidden="true" />
+        <span className="computer-use-indicator-target">{grant.targetLabel}</span>
+        <Badge tone={grant.capture === "a11y-and-pixels" ? "warning" : "neutral"}>
+          {grant.capture === "a11y-and-pixels"
+            ? t("computerUse.captureWithPixels")
+            : t("computerUse.captureA11yOnly")}
+        </Badge>
+        <span className="computer-use-indicator-budget">
+          {t("computerUse.stepsLeft", { count: grant.remainingBudget })}
+        </span>
+      </div>
       <Button size="sm" variant="primary" onClick={() => void stop()} disabled={busy}>
         {t("computerUse.stop")}
       </Button>

@@ -27,7 +27,7 @@ import {
 } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
 import { Badge, Button, Field, HelpIcon, Input, TooltipButton, cx } from "../ui";
-import { IconClose, IconGripVertical, IconPlus, IconRefresh, IconSearch } from "../icons";
+import { IconChevronRight, IconClose, IconGripVertical, IconPlus, IconRefresh, IconSearch } from "../icons";
 import { ModelAdvancedSettings, type ModelAdvancedSettingsProps } from "./ModelAdvancedSettings";
 import { filterChosenModels, hidesAddedBinding } from "./model-chosen-filter";
 import {
@@ -670,9 +670,11 @@ export function ModelSelectionPanes({
                       {formatTokenCount(displayedContextWindow)} ·{" "}
                       {formatTokenCount(displayedMaxTokens)}
                     </span>
-                    <button
+                    <TooltipButton
                       type="button"
                       className="provider-chosen-advanced-toggle"
+                      ariaLabel={t("settings.advanced")}
+                      tooltip={t("settings.advanced")}
                       aria-expanded={expanded}
                       aria-controls={advancedId}
                       onClick={() =>
@@ -681,8 +683,8 @@ export function ModelSelectionPanes({
                         )
                       }
                     >
-                      {t("settings.advanced")}
-                    </button>
+                      <IconChevronRight size={13} aria-hidden />
+                    </TooltipButton>
                     <TooltipButton
                       type="button"
                       className="provider-chosen-remove"
@@ -724,7 +726,7 @@ export function ModelSelectionPanes({
         {allowCustomModels ? <div className="provider-custom-model">
           <Field
             label={t("settings.customModel")}
-            hint={customModelError || t("settings.customModelHint")}
+            hint={customModelError || undefined}
           >
             <div className="provider-custom-model-row">
               <Input

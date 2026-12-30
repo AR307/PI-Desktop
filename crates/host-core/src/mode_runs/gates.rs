@@ -229,6 +229,7 @@ fn persist(
     }
     repository::save(&tx, run)?;
     apply_finish(&tx, run, definition)?;
+    crate::session_goals::sync_goal_run_settlement(&tx, run)?;
     tx.commit()?;
     Ok(())
 }
@@ -387,6 +388,12 @@ pub fn complete_stage(
     // The user edited the objective while this turn ran: its evidence is for
     // the old objective. The next claim carries the new one. Reports must
     // include that frozen input; legacy calls without reports remain valid.
+    if run.mode_id == GOAL_MODE_ID {
+        let actual = crate::session_goals::read_goal(db, &params.session_id)?;
+        if actual.as_ref().map(|goal| goal.acceptance_revision) != params.goal_acceptance_revision {
+            return Err(mode_error("MODE_GOAL_CONTRACT_CHANGED"));
+        }
+    }
     if (report.is_some() && params.input.is_none())
         || params
             .input
@@ -394,6 +401,15 @@ pub fn complete_stage(
             .is_some_and(|input| *input != run.input)
     {
         return Err(mode_error("MODE_INPUT_CHANGED"));
+    }
+    // A blocked report waits for the user; finishing that run needs a new
+    // report replacing it (issue #3135). Otherwise a report-less call marks
+    // the run finished and keeps the blocked report beside the goal.
+    if report.is_none() && run.has_blocked_report() {
+        return Err(mode_error_detail(
+            "MODE_INVALID_ARGUMENT",
+            "the run's stored completion report is blocked; submit a new report with status completed, all outcomes met and no remaining work to finish",
+        ));
     }
     if let Some(artifacts) = &params.artifacts {
         artifacts::write_declared(workspace, &run.artifact_paths, artifacts)?;

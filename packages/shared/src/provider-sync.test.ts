@@ -23,6 +23,16 @@ describe("provider sync boundary", () => {
     Object.assign(input.providers[0]!.input.models[0]!, { claudeCacheTtl: "24h" });
     expect(() => parseProviderImportPayload(input)).toThrow("Invalid provider import payload");
   });
+
+  it.each([null, 20, 100, 0, 101, 1.5, "20"])("validates the optional context percentage %s", contextWindowPercent => {
+    const input = payload();
+    Object.assign(input.providers[0]!.input.models[0]!, { contextWindowPercent });
+    if (contextWindowPercent === null || contextWindowPercent === 20 || contextWindowPercent === 100) {
+      expect(parseProviderImportPayload(input)).toEqual(input);
+    } else {
+      expect(() => parseProviderImportPayload(input)).toThrow("Invalid provider import payload");
+    }
+  });
   it.each([true, false, null])("preserves reasoning effort override %s", (supportsReasoningEffort) => {
     const input = payload();
     Object.assign(input.providers[0]!.input.models[0]!, { supportsReasoningEffort });

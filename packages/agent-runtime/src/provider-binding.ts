@@ -1,3 +1,4 @@
+import { googleThinkingLevelMap, googleWireCompat } from "./google-compat.js";
 import { transcriptCompat } from "./transcript-compat.js";
 /**
  * Provider/model wiring shared by the session runtime and its subagents.
@@ -467,10 +468,13 @@ export function buildProviderModel(
           }
         : thinkingProtocolCompat
           ? { ...(catalogModel.compat ?? {}), ...thinkingProtocolCompat }
-          : catalogModel.compat;
-  const thinkingLevelMap = catalogModel.thinkingLevelMap
-    ? { ...catalogModel.thinkingLevelMap }
-    : undefined;
+          : googleWireCompat(catalogModel, binding.api, provider.modelId) ?? catalogModel.compat;
+  const mappedLevels = googleThinkingLevelMap(
+    { ...catalogModel, compat },
+    provider.modelId,
+    binding.api,
+  );
+  const thinkingLevelMap = mappedLevels ? { ...mappedLevels } : undefined;
   if (thinkingLevelMap) {
     for (const level of THINKING_LEVELS) {
       if (thinkingLevelMap[level] === "ultra") thinkingLevelMap[level] = "xhigh";

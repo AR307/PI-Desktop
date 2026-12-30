@@ -51,6 +51,7 @@ import {
 import { TooltipButton } from "./ui";
 import { ContextMenu, useContextMenu, type ContextMenuItem } from "./ContextMenu";
 import { MarkdownTable } from "./MarkdownTable";
+import { MarkdownBoundary, MarkdownPlainText } from "./MarkdownFallback";
 import { MermaidSvgActions } from "./MermaidSvgActions";
 import { markdownTableData } from "../lib/markdown-table";
 import { PluginBlockRenderer } from "./PluginBlockRenderer";
@@ -172,7 +173,7 @@ function tokenStyle(token: ThemedToken): CSSProperties | undefined {
 }
 
 /* Rows are cached by reference in the line cache, so settled lines memo-skip. */
-const TokenLine = memo(function TokenLine({ line }: { line: ThemedToken[] }) {
+export const TokenLine = memo(function TokenLine({ line }: { line: ThemedToken[] }) {
   return (
     <>
       {line.map((token, i) => (
@@ -184,7 +185,7 @@ const TokenLine = memo(function TokenLine({ line }: { line: ThemedToken[] }) {
   );
 });
 
-function useHighlightedTokens(
+export function useHighlightedTokens(
   code: string,
   lang: string,
 ): ThemedToken[][] | null {
@@ -440,6 +441,7 @@ const MarkdownBlockContext = createContext({
 });
 
 const MarkdownBaseDirContext = createContext("");
+const MarkdownLinkLabelContext = createContext(false);
 
 /**
  * File references inside one rendered markdown tree share a single menu.
@@ -503,7 +505,7 @@ function PreBlock({
   if (blockEntry) {
     return (
       <PluginBlockRenderer
-        key={blockEntry.id}
+        key={blockEntry.sequence}
         entry={blockEntry}
         language={info.lang}
         source={info.code}
@@ -539,20 +541,16 @@ function InlineCode({
   const baseDir = useContext(MarkdownBaseDirContext);
   const openFileRef = useOpenChatFileRef();
   const openFileMenu = useContext(MarkdownFileMenuContext);
+  const inLinkLabel = useContext(MarkdownLinkLabelContext);
   const text = typeof children === "string" ? children : null;
   const target =
-    text && !className && !text.includes("\n")
+    !inLinkLabel && text && !className && !text.includes("\n")
       ? resolvePreviewTarget(text, root, baseDir)
       : null;
   const fileTitle = usePreviewTitle("file");
   const urlTitle = usePreviewTitle("url");
-  if (!target || !localToolsAllowed) {
-    return (
-      <code className={className} {...rest}>
-        {children}
-      </code>
-    );
-  }
+  const code = <code className={className} {...rest}>{children}</code>;
+  if (!target || !localToolsAllowed) return code;
   return (
     <button
       type="button"
@@ -579,9 +577,7 @@ function InlineCode({
           : undefined
       }
     >
-      <code className={className} {...rest}>
-        {children}
-      </code>
+      {code}
     </button>
   );
 }
@@ -701,7 +697,9 @@ function Anchor({
         target="_blank"
         rel="noopener noreferrer"
       >
-        {children}
+        <MarkdownLinkLabelContext.Provider value={Boolean(href)}>
+          {children}
+        </MarkdownLinkLabelContext.Provider>
       </a>
       <ContextMenu state={contextMenu} onClose={closeContextMenu} />
     </>
@@ -1051,13 +1049,7 @@ const Block = memo(function MarkdownBlock({
   );
 });
 
-export const Markdown = memo(function Markdown({
-  source,
-  renderDiagrams = true,
-  renderEmbeds = true,
-  baseDir,
-  streaming = false,
-}: {
+type MarkdownProps = {
   source: string;
   renderDiagrams?: boolean;
   /** Allow inline media reads and plugin block renderers, as in assistant replies. */
@@ -1066,7 +1058,23 @@ export const Markdown = memo(function Markdown({
   streaming?: boolean;
   /** Workspace-relative directory of the source file, for `./` / `../` links. */
   baseDir?: string;
-}) {
+};
+
+export const Markdown = memo(function Markdown(props: MarkdownProps) {
+  return (
+    <MarkdownBoundary source={props.source}>
+      <MarkdownContent {...props} />
+    </MarkdownBoundary>
+  );
+});
+
+function MarkdownContent({
+  source,
+  renderDiagrams = true,
+  renderEmbeds = true,
+  baseDir,
+  streaming = false,
+}: MarkdownProps) {
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
 
   /*
@@ -1095,7 +1103,6 @@ export const Markdown = memo(function Markdown({
     },
     [fileMenuItems, openFileMenu],
   );
-  const { t } = useTranslation();
   const fullSourceTooLarge = source.length > MAX_SYNC_MARKDOWN_CODE_UNITS;
   const markdownTailLimit = streaming
     ? MAX_STREAMING_MARKDOWN_TAIL_CODE_UNITS
@@ -1127,31 +1134,14 @@ export const Markdown = memo(function Markdown({
     <MarkdownFileMenuContext.Provider value={openMarkdownFileMenu}>
       <MarkdownBaseDirContext.Provider value={baseDir ?? ""}>
         {fullSourceTooLarge ? (
-          <div
-            className="markdown-plain-fallback"
-            data-source-start={0}
-            data-source-end={source.length}
-          >
-            <div role="status">{t("chat.markdownPlainTextFallback")}</div>
-            <pre>{source}</pre>
-          </div>
+          <MarkdownPlainText source={source} reason="size" />
         ) : blocks.map((raw, i) => {
           const start = sourceOffset;
           sourceOffset = start + raw.length;
           const originalRaw = source.slice(start, start + raw.length);
           const tailTooLarge = streaming && raw.length > markdownTailLimit;
           if (tailTooLarge) {
-            return (
-              <div
-                className="markdown-plain-fallback"
-                key={i}
-                data-source-start={start}
-                data-source-end={start + raw.length}
-              >
-                <div role="status">{t("chat.markdownPlainTextFallback")}</div>
-                <pre>{originalRaw}</pre>
-              </div>
-            );
+            return <MarkdownPlainText key={i} source={originalRaw} offset={start} reason="size" />;
           }
           return (
             <Block
@@ -1170,4 +1160,4 @@ export const Markdown = memo(function Markdown({
       <ContextMenu state={fileMenu} onClose={closeFileMenu} />
     </MarkdownFileMenuContext.Provider>
   );
-});
+}

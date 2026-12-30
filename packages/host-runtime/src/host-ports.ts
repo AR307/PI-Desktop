@@ -10,7 +10,7 @@ import type {
   SessionSummary,
 } from "@pi-desktop/agent-host";
 import { RacpError } from "@pi-desktop/agent-host";
-import { ErrorCodes } from "@pi-desktop/shared";
+import { ErrorCodes, normalizeBuiltinMode } from "@pi-desktop/shared";
 import type {
   RacpItemSummary,
   RacpPermissionMode,
@@ -68,9 +68,10 @@ export function requireHostRpc(getHost: () => HostRpc | null): HostRpc {
   return host;
 }
 
+const followsDefault = ({ permissionMode }: HostSessionRecord) => permissionMode === "inherit";
+
 export function toSessionSummary(record: HostSessionRecord): SessionSummary {
-  const mode =
-    record.mode === "plan" || record.mode === "goal" ? record.mode : "agent";
+  const mode = normalizeBuiltinMode(record.mode);
   const permissionMode: RacpPermissionMode =
     record.permissionMode === "accept-edits" || record.permissionMode === "auto"
       ? record.permissionMode
@@ -143,8 +144,15 @@ export async function withSessionProjectIds(
         byPath.set(project.path, String(project.id));
     } catch {}
   }
+  // `inherit` follows the global default, as host-core does for every tool call.
+  let inherited: string | undefined;
+  if (records.some(followsDefault)) {
+    try {
+      inherited = (await host.call<{ defaultPermissionMode?: string }>("settings.get", {})).defaultPermissionMode;
+    } catch {}
+  }
   return records.map((record) => {
-    const summary = toSessionSummary(record);
+    const summary = toSessionSummary(followsDefault(record) ? { ...record, permissionMode: inherited } : record);
     // An authoritative projectId on the record itself wins; the byPath
     // fallback only fills in records whose id is missing (otherwise a
     // mixed batch would overwrite explicit ids that happen to share a
@@ -178,6 +186,14 @@ export function createHostSessionPort(getHost: () => HostRpc | null): SessionPor
       // Attach consumers replace their cached summary with this one, so the
       // project id must survive the same decoration as `session/list`.
       return (await withSessionProjectIds(host, [record]))[0] ?? null;
+    },
+    async containsMessage(sessionId, messageId) {
+      const host = requireHostRpc(getHost);
+      const result = await host.call<{ contains: boolean }>("session.containsMessage", {
+        id: sessionId,
+        messageId,
+      });
+      return result.contains;
     },
     async history(sessionId, { limit, beforeItemId, contentLimit }) {
       const host = getHost();
@@ -223,6 +239,8 @@ export type HostQueueEntry = {
   permissionCeiling?: string;
   position: number;
   priority?: number;
+  steerAttempted?: boolean;
+  steeringMessageId?: string;
   createdAt: string;
 };
 
@@ -251,6 +269,8 @@ export function fromHostQueueEntry(entry: HostQueueEntry): QueuedTurnRecord {
     ...(entry.idempotencyKey ? { idempotencyKey: entry.idempotencyKey } : {}),
     inputHash: entry.inputHash,
     ...(entry.priority !== undefined ? { priority: entry.priority } : {}),
+    ...(typeof entry.steerAttempted === "boolean" ? { steerAttempted: entry.steerAttempted } : {}),
+    ...(entry.steeringMessageId ? { steeringMessageId: entry.steeringMessageId } : {}),
     createdAt: Date.parse(entry.createdAt) || 0,
   };
 }
@@ -262,8 +282,7 @@ export function createHostQueueStore(
   return {
     claimRemovesDelivery: true,
     async listAll(sessionId) {
-      const host = sessionId ? requireHostRpc(getHost) : getHost();
-      if (!host) return [];
+      const host = requireHostRpc(getHost);
       const result = await host.call<{ entries: HostQueueEntry[] }>(
         "session.queueList", sessionId ? { sessionId } : {},
       );
@@ -302,7 +321,11 @@ export function createHostQueueStore(
       return result.removed === true;
     },
     async prioritize(id) {
-      await requireHostRpc(getHost).call("session.queuePrioritize", { id });
+      const { entry } = await requireHostRpc(getHost).call<{ entry?: HostQueueEntry }>(
+        "session.queuePrioritize",
+        { id },
+      );
+      return entry?.steeringMessageId ? { steeringMessageId: entry.steeringMessageId } : undefined;
     },
     async reorder(id, direction) {
       const result = await requireHostRpc(getHost).call<{ moved?: boolean }>(
@@ -313,6 +336,9 @@ export function createHostQueueStore(
         },
       );
       return result.moved === true;
+    },
+    async markSteering(id, attempted) {
+      await requireHostRpc(getHost).call("session.queueSteerAttempt", { id, attempted });
     },
   };
 }

@@ -17,8 +17,6 @@ import {
   IconArrowDown,
   IconArrowUp,
   IconBranch,
-  IconChevronLeft,
-  IconChevronRight,
   IconCopy,
   IconPencil,
   IconReview,
@@ -26,6 +24,7 @@ import {
   IconTrash,
 } from "../../../components/icons";
 import type { ContextMenuItem } from "../../../components/ContextMenu";
+import { conversationMessageText, type TranscriptTextMessage } from "../../../lib/chat-transcript-text";
 
 /** Actions the builders call; the components own their real implementations. */
 export type MenuItemActions = {
@@ -37,8 +36,7 @@ export type MenuItemActions = {
  * A human turn: read it, or change it.
  *
  * Delete is separated from Edit rather than placed beside it: it is the only
- * item that destroys durable history, and Edit's undo is a revision the user can
- * walk back to.
+ * item that destroys durable history.
  */
 export function userMessageMenuItems({
   t,
@@ -47,11 +45,9 @@ export function userMessageMenuItems({
   editable,
   deletable = true,
   running,
-  revision,
   actions,
   onEdit,
   onDelete,
-  onActivateRevision,
 }: {
   t: TFunction;
   text: string;
@@ -60,12 +56,9 @@ export function userMessageMenuItems({
   editable: boolean;
   deletable?: boolean;
   running: boolean;
-  /** Present only while a regenerate left more than one version behind. */
-  revision: { count: number; active: number } | null;
   actions: MenuItemActions;
-  onEdit: () => void;
+  onEdit?: () => void;
   onDelete: () => void;
-  onActivateRevision: (index: number) => void;
 }): ContextMenuItem[] {
   const items: ContextMenuItem[] = [];
   if (text.trim()) {
@@ -82,7 +75,7 @@ export function userMessageMenuItems({
       onSelect: () => actions.selectText(selectTarget),
     });
   }
-  if (editable) {
+  if (editable && onEdit) {
     items.push({
       id: "edit",
       label: t("chat.editMessage"),
@@ -92,25 +85,7 @@ export function userMessageMenuItems({
       onSelect: onEdit,
     });
   }
-  if (revision) {
-    items.push({
-      id: "revision-previous",
-      label: t("chat.revisionPrev"),
-      icon: previousIcon(),
-      disabled: running || revision.active <= 1,
-      separatorBefore: items.length > 0,
-      onSelect: () => onActivateRevision(Math.max(1, revision.active - 1)),
-    });
-    items.push({
-      id: "revision-next",
-      label: t("chat.revisionNext"),
-      icon: nextIcon(),
-      disabled: running || revision.active >= revision.count,
-      onSelect: () =>
-        onActivateRevision(Math.min(revision.count, revision.active + 1)),
-    });
-  }
-  if (editable && deletable) {
+  if (editable) {
     items.push({
       id: "delete",
       label: t("chat.deleteMessage"),
@@ -148,7 +123,7 @@ export function assistantTurnMenuItems({
   complete: boolean;
   branchable?: boolean;
   actions: MenuItemActions;
-  onRegenerate: () => void;
+  onRegenerate?: () => void;
   onBranch: () => void;
 }): ContextMenuItem[] {
   const items: ContextMenuItem[] = [];
@@ -167,7 +142,7 @@ export function assistantTurnMenuItems({
     });
   }
   if (complete) {
-    items.push({
+    if (onRegenerate) items.push({
       id: "regenerate",
       label: t("chat.retry"),
       icon: regenerateIcon(),
@@ -196,17 +171,13 @@ export function hasConversationToCopy({
   sessionId: string | undefined;
   hasMoreBefore: boolean;
   hasMoreAfter: boolean;
-  messages: readonly { role: string; content: string }[];
+  messages: readonly TranscriptTextMessage[];
 }): boolean {
   return (
     Boolean(sessionId) &&
     (hasMoreBefore ||
       hasMoreAfter ||
-      messages.some(
-        (message) =>
-          (message.role === "user" || message.role === "assistant") &&
-          message.content.trim().length > 0,
-      ))
+      messages.some((message) => conversationMessageText(message).length > 0))
   );
 }
 
@@ -286,14 +257,6 @@ function pencilIcon() {
 
 function trashIcon() {
   return <IconTrash size={14} />;
-}
-
-function previousIcon() {
-  return <IconChevronLeft size={14} />;
-}
-
-function nextIcon() {
-  return <IconChevronRight size={14} />;
 }
 
 function regenerateIcon() {

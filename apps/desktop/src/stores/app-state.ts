@@ -10,6 +10,8 @@ import type {
   AppVersionInfo,
   AskToolResolution,
   Mode,
+  LiveContextWindowEntry,
+  LiveContextWindowMetadata,
   ModelInfo,
   OnboardingState,
   PermissionMode,
@@ -97,6 +99,12 @@ export type SessionHistoryWindow = {
 export type NavigationOptions = {
   /** Reuse an owning navigation's generation across nested async operations. */
   navigationIntent?: number;
+  /**
+   * Whether a project switch carries the active unsent New Task slot into the
+   * opened scope (the default). Session selection and forking pass `false`:
+   * they replace the active conversation instead of moving it.
+   */
+  carryUnsentDraft?: boolean;
 };
 
 export type RefreshSessionsOptions = {
@@ -159,6 +167,7 @@ export type AppState = {
   isRunning: boolean;
   /** Run state per session id — sessions run independent agents. */
   runningSessions: Record<string, boolean>;
+  requestTurnIds: Record<string, string[] | undefined>;
   /** Runtime-owned phase for explaining quiet intervals in active turns. */
   agentStatuses: Record<string, AgentStatus>;
   /** Detached delegates still running per session (D628); survives turn end. */
@@ -174,6 +183,14 @@ export type AppState = {
   rememberModel: (model: { providerId?: string; modelId?: string }) => void;
   /** Discovered model lists per provider id (composer model menu). */
   providerModels: Record<string, ModelInfo[]>;
+  liveContextWindows: Record<string, LiveContextWindowEntry>;
+  setLiveContextWindow: (
+    providerId: string,
+    modelId: string,
+    contextWindow: number,
+    metadata?: LiveContextWindowMetadata | string,
+    probeStartedAt?: number,
+  ) => void;
   workspace?: ProjectWorkspace | null;
   onboarding?: OnboardingState;
   plugins: PluginSummary[];
@@ -253,13 +270,15 @@ export type AppState = {
     thinkingLevel: SessionThinkingLevel;
     permissionMode?: PermissionMode;
     fastMode?: boolean;
-  }, targetSessionId?: string) => Promise<void>;
+  }, targetSessionId?: string | null) => Promise<void>;
   /** Returns true once accepted unless concurrent smart Stop restores it. */
   sendPrompt: (
     content: string,
     draft?: ComposerDraftSnapshot,
     targetSessionId?: string,
     onAccepted?: (sessionId: string) => void,
+    /** Alt+Enter on an idle draft promotes ahead of waiting rows after normal checks. */
+    immediateSend?: boolean,
   ) => Promise<boolean>;
   sendPlanRevision: (proposal: PlanProposal, content: string, draft?: ComposerDraftSnapshot) => Promise<boolean>;
   steerPrompt: (content: string, draft?: ComposerDraftSnapshot, targetSessionId?: string) => Promise<boolean>;
@@ -267,6 +286,7 @@ export type AppState = {
     content: string,
     draft?: ComposerDraftSnapshot,
     sessionId?: string,
+    immediateSend?: boolean,
   ) => Promise<boolean>;
   removeQueuedPrompt: (promptId: string, targetSessionId?: string) => void;
   /** Move one waiting row past its neighbour; promoted rows stay locked. */
@@ -278,6 +298,7 @@ export type AppState = {
   /** Return one waiting row to the composer as an editable draft. */
   editQueuedPrompt: (promptId: string, targetSessionId?: string) => void;
   sendQueuedNow: (promptId: string, targetSessionId?: string) => Promise<void>;
+  sendFirstQueuedNow: (sessionId: string) => Promise<void>;
   refreshQueuedPrompts: (sessionId: string) => Promise<void>;
   applyQueueChanged: (event: AgentQueueChangedEvent) => void;
   compactContext: (sessionId?: string) => Promise<void>;
@@ -294,13 +315,12 @@ export type AppState = {
   retryLastPrompt: () => Promise<void>;
   clearError: () => void;
   dismissAssistantErrorMessage: (messageId: string) => void;
-  activateMessageRevision: (rootUserId: string, revisionIndex: number) => Promise<void>;
   deleteMessage: (messageId: string) => Promise<void>;
   rollbackWorkspaceChange: (
     messageId: string,
     snapshotId: string,
   ) => Promise<ReviewRollbackResult | null>;
-  abort: (targetSessionId?: string) => Promise<void>;
+  abort: (scope?: "turn" | "all", targetSessionId?: string) => Promise<void>;
   openProject: (options?: { remoteHostKey?: string }) => Promise<void>;
   closeProjectDialog: () => void;
   createProjectFromRemote: (input: {
@@ -339,12 +359,13 @@ export type AppState = {
    */
   deleteProject: (
     path: string,
-    options?: { paths?: readonly string[]; deleteGroup?: boolean },
+    options?: { deleteGroup?: boolean },
   ) => Promise<void>;
   toggleSessionPinned: (id: string) => void;
   toggleSessionArchived: (id: string) => void;
   archiveSession: (id: string) => void;
   restoreSession: (id: string) => void;
+  scanSessionAutoArchive: (options?: { force?: boolean; runningSessionIds?: readonly string[] }) => void;
   renameSession: (id: string, title: string) => Promise<void>;
   /** Move an idle session into an already-known project, preserving history. */
   /** `projectPath: null` moves the session into the temporary group. */
@@ -371,6 +392,8 @@ export type AppState = {
   }) => SessionSummary[];
   getSortedProjects: () => ProjectWorkspace[];
   refreshProviders: () => Promise<void>;
+  setModelContextPercent: (providerId: string, modelId: string, percent: number) => Promise<boolean>;
+  pendingModelContextSave: (sessionId: string) => Promise<boolean> | undefined;
   /** Load a provider's model list into the cache (no-op when cached). */
   loadProviderModels: (providerId: string) => Promise<void>;
   refreshPlugins: () => Promise<void>;
@@ -439,6 +462,8 @@ export type AppState = {
   fileManagerTabReceipts: Record<string, string>;
   /** The user's preferred panel width; persisted, never below the regular minimum. */
   workPanelWidth: number;
+  /** A live editor owns the shared width, never the ordinary panel preference. */
+  workPanelEditor?: { ref: string; trial: boolean };
   /**
    * Runtime-only width a manual sidebar reopen lends to the sidebar. It ends
    * when the sidebar collapses or the user resizes the panel.

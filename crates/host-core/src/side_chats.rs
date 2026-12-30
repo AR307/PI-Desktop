@@ -87,7 +87,6 @@ pub fn cleanup_paths(db: &Database, id: &str) -> Result<Vec<String>> {
         transcript.with_extension("jsonl.layout.tmp"),
         transcript.with_extension("layout.tmp"),
         transcript,
-        transcripts::revisions_path(db.data_dir(), id)?,
         inflight.with_extension("json.tmp"),
         inflight,
     ];

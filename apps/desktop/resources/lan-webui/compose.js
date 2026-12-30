@@ -11,8 +11,8 @@
 
   /**
    * deps: {
-   *   t, state, temp, enc, api, loadAll, show, fail, newKey, openSheet,
-   *   menuButton(), replaceRoute(hash), enter(sessionId, action),
+   *   t, state, temp, enc, call, loadAll, show, fail, newKey, openSheet,
+   *   menuButton(), replaceRoute(hash), enter(sessionId, "send" | "model" | "thinking"),
    *   attachmentDraft, limits,
    * }
    */
@@ -33,12 +33,12 @@
 
     async function create(projectId) {
       if (pendingCreate?.projectId !== projectId) pendingCreate = { projectId, key: deps.newKey() };
-      const created = await deps.api("POST", "/v1/sessions", { projectId: projectId === temp ? null : projectId }, pendingCreate.key);
-      return created.id;
+      const created = await deps.call("session/create", projectId === temp ? {} : { projectId }, pendingCreate.key);
+      return created.session.id;
     }
 
     async function render(token, routeProject) {
-      const projects = await deps.loadAll("/v1/projects?q=");
+      const projects = await deps.loadAll("project/catalog");
       if (token !== state.renderToken) return undefined;
       state.catalog = projects;
       const projectId = projectFor(projects, routeProject);
@@ -80,6 +80,11 @@
         id: "compose-model", type: "button", class: "model-trigger", "aria-haspopup": "dialog", "data-mutation": "",
         "aria-label": t("selectModel"), onclick: () => void start("model"),
       }, [el("span", { text: t("selectModel") }), icon("chevron", "xs")]);
+      // Levels depend on the model the conversation will run, so choose them there.
+      const thinking = el("button", {
+        id: "compose-thinking", type: "button", class: "model-trigger thinking-trigger", "aria-haspopup": "dialog", "data-mutation": "",
+        "aria-label": t("selectThinking"), onclick: () => void start("thinking"),
+      }, [icon("bulb", "xs"), el("span", { text: t("selectThinking") }), icon("chevron", "xs")]);
       const send = el("button", {
         id: "compose-send", type: "button", class: "primary send", "aria-label": t("send"), "data-mutation": "",
         onclick: () => void start("send"),
@@ -87,6 +92,7 @@
       const sync = () => {
         send.disabled = busy || !ready() || !state.online;
         model.disabled = busy || !state.online;
+        thinking.disabled = model.disabled;
         files.sync(!state.online || busy, busy);
       };
       state.syncComposer = sync;
@@ -104,7 +110,7 @@
         void start("send");
       });
 
-      /** Create the conversation, move the draft into it and let it send or choose a model. */
+      /** Create the conversation, move the draft into it and let it send or choose a model or reasoning level. */
       async function start(action) {
         if (busy || !state.online || state.route !== route || (action === "send" && !ready())) return;
         busy = true;
@@ -134,7 +140,7 @@
       setTimeout(fit, 0);
       sync();
       return deps.show("compose", head, hero, el("div", { class: "chat-dock compose-dock" }, [
-        el("div", { class: "compose-meta" }, model),
+        el("div", { class: "compose-meta" }, [model, thinking]),
         composer,
       ]));
     }

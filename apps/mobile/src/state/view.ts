@@ -1,5 +1,5 @@
 import type { MobileGrant, MobileModelCatalog, MobileProject, MobileSession, MobileSessionSnapshot, UiMessage } from "@pi-desktop/shared";
-import type { RacpClientState } from "@pi-desktop/racp/client";
+import type { RacpClientState } from "@pi-desktop/racp-client";
 import type { MobileAuthChallenge, MobileDevice } from "../services/account";
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "./attention";
 import type { DesktopDirectory } from "./directories";

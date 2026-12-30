@@ -1,6 +1,6 @@
 {
   "name": "@pi-desktop/mobile",
-  "version": "0.25.0-beta.3.mc.4",
+  "version": "0.26.0-beta.1.mc.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -22,7 +22,7 @@
     "@capacitor/share": "^8.0.1",
     "@capawesome/capacitor-file-picker": "8.1.0",
     "@pi-desktop/i18n": "workspace:*",
-    "@pi-desktop/racp": "workspace:*",
+    "@pi-desktop/racp-client": "workspace:*",
     "@pi-desktop/shared": "workspace:*",
     "i18next": "^26.3.6",
     "lucide-react": "^1.31.0",

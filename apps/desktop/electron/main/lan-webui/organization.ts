@@ -1,24 +1,11 @@
 import type { LanCatalogChangedEvent, LanOrganizationPatch } from "@pi-desktop/shared";
 import { readSidebarBackup, writeSidebarBackup } from "../sidebar-preferences";
+import { normalizeProjectKey, type LanMeta } from "@pi-desktop/host-runtime";
 
-export type LanProjectMeta = { name?: string; pinned?: boolean; archived?: boolean };
-export type LanSessionMeta = { pinned?: boolean; archived?: boolean; manualTitle?: boolean };
-export type LanMeta = {
-  projectMeta: Record<string, LanProjectMeta>;
-  sessionMeta: Record<string, LanSessionMeta>;
-};
 type SidebarRecord = Record<string, unknown> & {
   projectMeta: Record<string, Record<string, unknown>>;
   sessionMeta: Record<string, Record<string, unknown>>;
 };
-
-/** Same normalization as the renderer's sidebar preferences, keyed by path. */
-export function normalizeProjectKey(path: string): string {
-  let value = path.trim().replace(/\\/g, "/");
-  if (/^\/\/\?\/[A-Za-z]:\//.test(value)) value = value.slice(4);
-  value = value.replace(/(?<![A-Za-z]:)\/+$/, "");
-  return value || "/";
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -44,7 +31,6 @@ export function createLanOrganization(options: {
 }) {
   let seq = 0;
   const pending: Array<{ seq: number; entry: LanOrganizationPatch }> = [];
-  const writeListeners = new Set<() => void>();
   let notify = options.notify;
 
   const backup = (): SidebarRecord | null => {
@@ -55,7 +41,15 @@ export function createLanOrganization(options: {
       return null; // A damaged backup is never replaced from here.
     }
     if (!isRecord(value) || !isRecord(value.projectMeta) || !isRecord(value.sessionMeta)) return null;
-    return structuredClone(value) as SidebarRecord;
+    const copy = structuredClone(value) as SidebarRecord;
+    for (const [key, meta] of Object.entries(copy.projectMeta)) {
+      if (!/^\/\/\?\/UNC\//i.test(key)) continue;
+      const normalized = normalizeProjectKey(key);
+      if (!normalized || normalized === key) continue;
+      copy.projectMeta[normalized] = { ...meta, ...copy.projectMeta[normalized] };
+      delete copy.projectMeta[key];
+    }
+    return copy;
   };
 
   const overlay = <T>(value: T): T => {
@@ -68,16 +62,6 @@ export function createLanOrganization(options: {
   return {
     setNotifier(next: (event: LanCatalogChangedEvent) => void) {
       notify = next;
-    },
-    /** Desktop wrote its sidebar snapshot (organization may have changed). */
-    onRendererWrite(listener: () => void): () => void {
-      writeListeners.add(listener);
-      return () => {
-        writeListeners.delete(listener);
-      };
-    },
-    rendererWrote(): void {
-      for (const listener of writeListeners) listener();
     },
     read(): LanMeta {
       const base = backup() ?? { projectMeta: {}, sessionMeta: {} };

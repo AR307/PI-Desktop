@@ -1,7 +1,7 @@
 import { isDelegationActivityItem, subagentOutcome, type SubagentOutcome } from "../../../lib/subagent-topology";
 import { useContext, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { AgentActivity } from "@pi-desktop/shared";
+import type { AgentActivity, UiMessage } from "@pi-desktop/shared";
 import type { AssistantTurnPart } from "../../../lib/assistant-turns";
 import { formatToolDuration } from "../../../lib/tool-display";
 import { cachedActivitySummary } from "../../../lib/transcript-activity-summary";
@@ -24,6 +24,7 @@ import {
   type DisclosureScopeValue,
 } from "./disclosure";
 import { ScopeContext } from "./disclosure-scope";
+import { FoldedScriptEffects } from "./ScriptActivityRow";
 
 /**
  * Live stages that rate their own wording.
@@ -39,6 +40,8 @@ const LIVE_PHASE_KEYS: Partial<Record<AgentActivity["phase"], string>> = {
   retrying: "chat.processRunning",
   "waiting-tool-stop": "chat.waitingForToolStop",
   "waiting-subagents": "chat.processRunning",
+  "expert-checking": "chat.expertChecking",
+  "expert-revising": "chat.expertRevising",
 };
 
 /**
@@ -58,6 +61,7 @@ export function TurnProcess({
   turnId,
   processParts,
   turnParts,
+  modelMessages,
   visibleSteps,
   delegationStatuses,
   isActive,
@@ -69,6 +73,7 @@ export function TurnProcess({
   turnId: string;
   processParts: readonly AssistantTurnPart[];
   turnParts: readonly AssistantTurnPart[];
+  modelMessages?: readonly UiMessage[];
   /** Visible steps the process reveals; `0` draws no disclosure. */
   visibleSteps: number;
   isActive: boolean;
@@ -85,9 +90,8 @@ export function TurnProcess({
   const search = useContext(TranscriptSearchContext);
   const revealRequest = useMemo(() => search && processContainsMessage(processParts, search.messageId)
     ? search.requestId : undefined, [processParts, search]);
-  const summary = useMemo(() => cachedActivitySummary(
-    processParts.flatMap((part) => part.kind === "activity" ? part.items : []),
-  ), [processParts]);
+  const items = useMemo(() => processParts.flatMap((part) => part.kind === "activity" ? part.items : []), [processParts]);
+  const summary = useMemo(() => cachedActivitySummary(items), [items]);
   const thinkingNow = useMemo(() => isTurnThinking(turnParts, isActive), [turnParts, isActive]);
   // Active processes start open and untouched completed ones close by default;
   // an explicit user choice stays authoritative. This does not depend on the
@@ -103,7 +107,7 @@ export function TurnProcess({
   );
   const detailsId = useId();
   const [now, setNow] = useState(Date.now);
-  const { startedAt, endedAt } = useMemo(() => turnProcessTiming(turnParts), [turnParts]);
+  const { startedAt, endedAt } = useMemo(() => turnProcessTiming(turnParts, modelMessages), [turnParts, modelMessages]);
   useEffect(() => {
     if (!isActive) return;
     setNow(Date.now());
@@ -175,6 +179,7 @@ export function TurnProcess({
             <span className="tool-activity-count">{t("chat.processTools", { count: toolCount })}</span>
           </>
         ) : null}
+        {!open && <FoldedScriptEffects items={items} />}
         <span className="tool-activity-caret" aria-hidden><IconChevronRight size={12} /></span>
       </button>
       <div
@@ -186,8 +191,12 @@ export function TurnProcess({
         aria-hidden={!open}
         {...disclosure.bodyEvents}
       >
-        <DisclosureCollapseRail label={t("chat.collapseTurnProcess")} onCollapse={disclosure.collapse} />
-        <ScopeContext.Provider value={scope}>{children}</ScopeContext.Provider>
+        {open ? (
+          <>
+            <DisclosureCollapseRail label={t("chat.collapseTurnProcess")} onCollapse={disclosure.collapse} />
+            <ScopeContext.Provider value={scope}>{children}</ScopeContext.Provider>
+          </>
+        ) : null}
       </div>
       </section>
   );

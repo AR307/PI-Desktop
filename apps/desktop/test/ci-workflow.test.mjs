@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
+import { posix } from "node:path";
+import { createRequire } from "node:module";
 import test from "node:test";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
+const { parse } = createRequire(new URL("../../../packages/agent-runtime/package.json", import.meta.url))("yaml");
 
 const [
   ciWorkflowSource,
@@ -37,7 +40,24 @@ assert.ok(releaseMatrices, "release matrix must distinguish the fork from upstre
 const forkReleaseLanes = JSON.parse(releaseMatrices[1]);
 const upstreamReleaseLanes = JSON.parse(releaseMatrices[2]);
 
-test("the fork publishes only Windows x64", () => {
+test("a reviewed MirrorCoding release stays on its selected channel after tagging", () => {
+  const push = releaseWorkflowSource.match(/^  push:\n([\s\S]*?)(?=^  workflow_dispatch:)/m);
+  assert.ok(push, "manual package builds must remain available");
+  const tags = push[1].split("tags:")[1];
+  const patterns = Array.from(tags.matchAll(/'([^']+)'/g), (match) => match[1]);
+  const triggersRelease = (tag) => patterns.reduce((included, pattern) => {
+    const exclude = pattern.startsWith("!");
+    const glob = exclude ? pattern.slice(1) : pattern;
+    return posix.matchesGlob(tag, glob) ? !exclude : included;
+  }, false);
+
+  assert.equal(triggersRelease("v0.25.0-beta.3.mc.4"), false);
+  assert.equal(triggersRelease("v0.25.0.mc.1"), false);
+  assert.equal(triggersRelease("v0.25.0-beta.3"), true);
+  assert.equal(triggersRelease("v0.25.0"), true);
+});
+
+test("the fork builds only Windows x64 in the release workflow", () => {
   assert.deepEqual(forkReleaseLanes, [{
     name: "Windows x64", os: "windows-latest", arch: "x64",
     artifact: "windows-x64", platform: "windows", dist: "dist:win",
@@ -73,6 +93,37 @@ test("CI does not typecheck workspace dependencies twice", () => {
     /run: pnpm --filter @pi-desktop\/desktop typecheck/,
   );
   assert.doesNotMatch(ciWorkflowSource, /run: pnpm typecheck/);
+});
+
+test("CI runs the full Desktop test glob exactly once across independent Node shards", () => {
+  const { js, desktop } = parse(ciWorkflowSource).jobs;
+  assert.ok(js.steps.some(({ run }) => run === "pnpm -r --filter '!.' --filter '!@pi-desktop/desktop' --if-present test"));
+  assert.equal(desktop.strategy["fail-fast"], false);
+  const { shard } = desktop.strategy.matrix;
+  assert.ok(shard.length > 1);
+  assert.deepEqual(shard, shard.map((_, index) => `${index + 1}/${shard.length}`));
+  assert.equal(desktop.name, "Desktop unit tests · ${{ matrix.shard }}");
+  const tests = desktop.steps.filter(({ run }) => run?.includes("node --test"));
+  assert.equal(tests.length, 1);
+  assert.equal(tests[0]["working-directory"], "apps/desktop");
+  const command = JSON.parse(desktopPackageSource).scripts.test;
+  assert.equal(tests[0].run.replace(" --test-shard=${{ matrix.shard }}", ""), command);
+  assert.match(tests[0].run, / --test-shard=\$\{\{ matrix.shard \}\}/);
+});
+
+test("Electron lanes run independently with a single owner for each probe and the PR comparison", () => {
+  const job = parse(ciWorkflowSource).jobs["trusted-extensions-e2e"];
+  assert.equal(job.strategy["fail-fast"], false);
+  const lanes = job.strategy.matrix.include;
+  const owner = (step) => lanes.filter(({ shard }) => step.if?.includes(`matrix.shard == '${shard}'`));
+  for (const step of job.steps.filter(({ run }) => run?.includes("e2e") || run?.includes("xvfb-run"))) {
+    assert.equal(owner(step).length, 1, step.name);
+  }
+  const laneFor = (probe) => owner(job.steps.find(({ run }) => run?.includes(probe)))[0].name;
+  assert.equal(laneFor("remote-host-direct.e2e.mjs"), "Trusted extensions Electron E2E");
+  assert.equal(new Set(["test:e2e:trusted-extensions", "test:e2e:async-scheduling", "e2e-transcript-render.mjs"].map(laneFor)).size, 3);
+  assert.match(job.steps.find(({ id }) => id === "slot-history").if, /github.event_name == 'pull_request'/);
+  assert.ok(!job.steps.some(({ run }) => run?.includes("@pi-desktop/desktop build")));
 });
 
 test("release runners validate tags without a separate job barrier", () => {

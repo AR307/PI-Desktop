@@ -126,6 +126,23 @@ function runtime(t, options = {}) {
   return instance;
 }
 
+test("PTC binds a discovered MCP tool to its server generation and project", async (context) => {
+  const instance = runtime(context);
+  const server = stubRecord(stubDir());
+  const project = projectDir();
+  instance.setRecords([server]);
+  const [tool] = await instance.toolsForProject(project);
+  instance.setRecords([{ ...server }]);
+  const call = projectPath => instance.callTool(tool.fullName, {}, projectPath, "ptc", tool.binding);
+  await call(project);
+  await assert.rejects(call(projectDir("other-project")), /unknown mcp tool/);
+  instance.setRecords([{ ...server, env: { STUB_TAG: "replacement" } }]);
+  const [replacement] = await instance.toolsForProject(project);
+  assert.notEqual(tool.binding, replacement.binding);
+  await assert.rejects(call(project), /unknown mcp tool/);
+  await instance.callTool(tool.fullName, {}, project, "ptc", replacement.binding);
+});
+
 test("a global server contributes mcp_-prefixed tools to any session", async (t) => {
   const dir = stubDir();
   const projectPath = projectDir();
@@ -414,6 +431,12 @@ test("mcp.list reports over-cap flags for the queried project, not the open work
   rt.setRecords(servers, viewed);
   await rt.toolsForProject(viewed);
 
+  const originalRefresh = rt.refreshStatuses;
+  rt.refreshStatuses = () => assert.fail("picker must not refresh server connections");
+  const catalog = await handlers.get(IPC.invoke.mcpList)({ projectPath: viewed, catalogOnly: true });
+  assert.equal(catalog.servers.length, 17);
+  assert.ok(catalog.statuses.some(status => status.skippedOverCap));
+  rt.refreshStatuses = originalRefresh;
   const viewedList = await handlers.get(IPC.invoke.mcpList)({ projectPath: viewed });
   const viewedStatuses = viewedList.statuses.filter((status) => status.skippedOverCap).map((status) => status.serverId);
   assert.deepEqual(viewedStatuses, ["server-16"]);

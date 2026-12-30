@@ -204,6 +204,11 @@ host. This keeps the native Rust host sidecar and Electron package aligned.
 
 ### 4.3 GitHub tag and manual workflow
 
+For MirrorCoding (`v*.mc.*`), dispatch package builds on the release branch
+and publish the reviewed draft once. The tag push skips the Release workflow.
+For a stable release, confirm that `releases/latest` and the updater feeds
+return the new version even when the upstream version contains `-beta`.
+
 The GitHub Release workflow starts all native platform runners without a
 separate validation-job barrier. Each runner validates that the pushed tag
 matches `apps/desktop/package.json` immediately after checkout, before package

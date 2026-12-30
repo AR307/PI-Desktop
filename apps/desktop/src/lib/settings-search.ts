@@ -23,7 +23,6 @@ export type SettingsTabId =
   | "skills"
   | "mcp"
   | "subagents"
-  | "modes"
   | "projects"
   | "system"
   | "sync"
@@ -50,6 +49,7 @@ export const DEFAULT_SETTINGS_TAB: SettingsTabId = "account";
 const RETIRED_SETTINGS_TABS: Record<string, SettingsTabId> = {
   general: "appearance",
   ai: "behavior",
+  modes: "behavior",
 };
 
 export type SettingsNavEntry = {
@@ -117,12 +117,7 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "settings.sidebarRunningIndicators",
       "settings.sidebarRunningIndicatorsDesc",
       "settings.sidebarRunningBadge",
-      "settings.sidebarRunningRail",
       "settings.sidebarSessionTime",
-      "settings.sidebarRecentSessionsPageSize",
-      "settings.sidebarRecentSessionsPageSizeDesc",
-      "settings.sidebarRecentSessionsFoldable",
-      "settings.sidebarRecentSessionsFoldableDesc",
       "settings.sidebarModules",
       "settings.sidebarModule.newTask",
       "settings.sidebarModule.scheduled",
@@ -135,15 +130,6 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "settings.sidebarModule.newProject",
       "settings.sidebarModule.projectNewTask",
       "settings.sidebarModule.buildVersion",
-      "settings.radialMenu",
-      "settings.radialMenuDesc",
-      "settings.radialMenuEnable",
-      "settings.radialMenuEnableDesc",
-      "settings.radialMenuUp",
-      "settings.radialMenuRight",
-      "settings.radialMenuDown",
-      "settings.radialMenuLeft",
-      "settings.radialMenuActionNone",
       "settings.startupAnimation",
       "settings.startupAnimationDesc",
       "settings.startupAnimationSkipWhenReady",
@@ -166,15 +152,16 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "settings.autoCollapseThinkingDesc",
       "settings.transcriptDisplayMode",
       "settings.transcriptDisplayModeDesc",
-      "settings.autoCollapseSettledGroups",
-      "settings.autoCollapseSettledGroupsDesc",
       "settings.contextUsageDisplay",
       "settings.contextUsageDisplayRemaining",
       "settings.contextUsageDisplayUsed",
-      "settings.smoothStreaming",
-      "settings.smoothStreamingDesc",
       "settings.inlineVisualizations",
       "settings.inlineVisualizationsDesc",
+      "settings.contextManagement",
+      "settings.contextStrategy",
+      "settings.contextStrategyDesc",
+      "settings.contextPi",
+      "settings.contextCodex",
       "settings.chatInput",
       "settings.enterToSend",
       "settings.enterToSendDesc",
@@ -191,6 +178,7 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
     keywordKeys: [
       "settings.keyboard",
       "settings.shortcutAction.openSearch",
+      "settings.shortcutAction.findInChat",
       "settings.shortcutAction.openCommandPalette",
       "settings.shortcutAction.toggleSidebar",
       "settings.shortcutAction.openWorkPanel",
@@ -223,11 +211,16 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
     group: "agent",
     keywordKeys: [
       "settings.sessionDefaults",
+      "settings.sessions",
+      "settings.sessionAutoArchive",
+      "settings.sessionAutoArchiveDesc",
       "settings.execution",
       "settings.foregroundCacheWarming",
       "settings.foregroundCacheWarmingDesc",
       "settings.mode",
       "settings.modeDesc",
+      "settings.modePtc",
+      "settings.modePtcDesc",
       "settings.permissions",
       "settings.permissionMode",
       "settings.permissionModeDesc",
@@ -237,8 +230,7 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "settings.commandShell",
       "settings.infiniteProviderRetry",
       "settings.infiniteProviderRetryDesc",
-      "settings.scheduledTasks",
-      "settings.scheduledTasksDesc",
+      "settings.providerRetryRules",
       "computerUse.title",
     ],
   },
@@ -345,23 +337,6 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
     ],
   },
   {
-    id: "modes",
-    labelKey: "settings.nav.modes",
-    titleKey: "modes.settings.title",
-    subtitleKey: "modes.settings.subtitle",
-    group: "agent",
-    keywordKeys: [
-      "modes.settings.listTitle",
-      "modes.settings.directory",
-      "modes.settings.newMode",
-      "modes.settings.duplicate",
-      "modes.settings.source",
-      "modes.settings.builtin",
-      "modes.settings.user",
-      "modes.settings.staged",
-    ],
-  },
-  {
     id: "projects",
     labelKey: "settings.nav.projects",
     titleKey: "settings.projectArchive",
@@ -397,6 +372,9 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "settings.storage.cache",
       "settings.storage.clearCache",
       "settings.storage.backup",
+      "settings.browserCookies.title",
+      "settings.browserCookies.importAction",
+      "settings.browserCookies.clearTitle",
       "settings.power",
       "settings.keepAwakeWhileRunning",
       "settings.keepAwakeWhileRunningDesc",
@@ -458,6 +436,7 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "settings.feedback",
       "updates.title",
       "updates.preferenceTitle",
+      "updates.programTitle",
       "settings.developer",
       "settings.developerMode",
       "settings.devTools",
@@ -516,6 +495,16 @@ export type SettingsSearchOptions = {
   includeDevelopmentOnly?: boolean;
 };
 
+// A collapsed editor's fields should lead to its visible disclosure row.
+const rowSearchAliases: Record<string, string[]> = {
+  "settings.providerRetryRules": [
+    "settings.providerRetryRulesDesc",
+    "settings.retryStatusCode",
+    "settings.retryKeyword",
+    "settings.retryRuleAdd",
+  ],
+};
+
 export function searchSettings(
   query: string,
   t: (key: string) => string,
@@ -533,7 +522,7 @@ export function searchSettings(
       hits.push({ tab: entry.id, tabLabelKey: entry.labelKey, rowKey: null });
     }
     for (const key of entry.keywordKeys) {
-      if (t(key).toLowerCase().includes(q)) {
+      if (t(key).toLowerCase().includes(q) || rowSearchAliases[key]?.some((alias) => t(alias).toLowerCase().includes(q))) {
         hits.push({ tab: entry.id, tabLabelKey: entry.labelKey, rowKey: key });
       }
     }

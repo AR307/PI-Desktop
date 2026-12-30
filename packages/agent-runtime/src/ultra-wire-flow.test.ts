@@ -111,7 +111,7 @@ describe("Ultra through the real parent and worker request path", () => {
           item.type === "configuration_update" && item.reasoning?.effort === "xhigh",
         )).toBe(true);
       }
-      expect(runtime.getStatus().backgroundDelegations).toBe(1);
+      expect(runtime.getStatus().activeSubagentCount).toBe(1);
       if (!childResponse) throw new Error("Worker did not reach the local HTTP server");
       reply(childResponse);
       await firstPrompt;

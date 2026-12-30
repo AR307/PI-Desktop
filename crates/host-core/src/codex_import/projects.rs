@@ -101,7 +101,7 @@ pub fn bind(
             return Ok(());
         }
     }
-    if let Some(group) = db.stored_project_group_for_path(path)? {
+    if let Some(group) = db.session_project_group_for_path(path)? {
         let mut combined: Vec<_> = group.roots.iter().map(|r| r.path.clone()).collect();
         for root in roots {
             if !combined.iter().any(|p| same_path(p, &root)) {
@@ -113,7 +113,7 @@ pub fn bind(
         return Ok(());
     }
     for root in &roots {
-        if db.stored_project_group_for_path(root)?.is_some() {
+        if db.session_project_group_for_path(root)?.is_some() {
             return Err(anyhow!("A source root already belongs to a PI project; explicitly choose its target project"));
         }
     }

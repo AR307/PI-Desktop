@@ -89,6 +89,7 @@ export function delegationLifecycleKind(
 ): DelegationLifecycleKind | null {
   switch (bareToolName(toolName)) {
     case "taskwait":
+    case "taskreport":
       return "wait";
     case "tasklist":
       return "list";

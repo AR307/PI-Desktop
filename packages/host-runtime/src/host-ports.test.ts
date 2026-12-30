@@ -272,23 +272,61 @@ describe("host ports", () => {
                 permissionMode: "auto",
                 position: 1,
                 priority: 2,
+                steerAttempted: true,
+                steeringMessageId: "550e8400-e29b-41d4-a716-4466554400a1",
                 createdAt: "2026-09-18T00:00:00.000Z",
               },
             ],
           } as T;
         }
         if (method === "session.queueRemove") return { removed: true } as T;
+        if (method === "session.queuePrioritize") {
+          return {
+            entry: {
+              id: "q1",
+              steeringMessageId: "550e8400-e29b-41d4-a716-4466554400a1",
+            },
+          } as T;
+        }
         if (method === "session.queueReorder") return { moved: false } as T;
         return {} as T;
       },
     }));
     const [record] = await store.listAll();
-    expect(record).toMatchObject({ id: "q1", principalSubject: "phone", effectivePermissionMode: "auto", priority: 2, userMessageId: "mobile-message" });
+    expect(record).toMatchObject({
+      id: "q1",
+      principalSubject: "phone",
+      effectivePermissionMode: "auto",
+      priority: 2,
+      userMessageId: "mobile-message",
+      steerAttempted: true,
+      steeringMessageId: "550e8400-e29b-41d4-a716-4466554400a1",
+    });
     expect(record?.createdAt).toBe(Date.parse("2026-09-18T00:00:00.000Z"));
-    await store.push({ ...record!, attachments: [{ path: "/x", name: "x", kind: "file" }] });
-    expect(calls.at(-1)?.params).toMatchObject({ id: "q1", principal: "phone", permissionMode: "auto", userMessageId: "mobile-message" });
+    await store.push({
+      ...record!,
+      attachments: [{ path: "/x", name: "x", kind: "file" }],
+    });
+    expect(calls.at(-1)?.params).toMatchObject({
+      id: "q1",
+      principal: "phone",
+      permissionMode: "auto",
+      userMessageId: "mobile-message",
+    });
+    expect(await store.prioritize!("q1")).toEqual({
+      steeringMessageId: "550e8400-e29b-41d4-a716-4466554400a1",
+    });
+    expect(calls.at(-1)).toMatchObject({
+      method: "session.queuePrioritize",
+      params: { id: "q1" },
+    });
     expect(await store.remove("q1")).toBe(true);
     expect(await store.reorder!("q1", "up")).toBe(false);
+    await store.markSteering!("q1", false);
+    expect(calls.at(-1)).toMatchObject({
+      method: "session.queueSteerAttempt",
+      params: { id: "q1", attempted: false },
+    });
     expect(
       fromHostQueueEntry({
         id: "q",
@@ -332,9 +370,34 @@ describe("host ports", () => {
 
   it("fails closed when the host is gone", async () => {
     const store = createHostQueueStore(() => null);
-    expect(await store.listAll()).toEqual([]);
+    await expect(store.listAll()).rejects.toMatchObject({ code: "AGENT_UNAVAILABLE" });
     await expect(store.remove("q1")).rejects.toMatchObject({
       code: "AGENT_UNAVAILABLE",
     });
+  });
+});
+
+describe("a session that follows the default permission mode", () => {
+  const host = (settings: unknown) => ({
+    call: async <T>(method: string): Promise<T> => {
+      if (method !== "settings.get" || settings instanceof Error) throw settings;
+      return settings as T;
+    },
+  });
+  const modes = async (settings: unknown) =>
+    (await withSessionProjectIds(host(settings), [
+      { id: "follows", permissionMode: "inherit" },
+      { id: "own", permissionMode: "ask" },
+    ])).map((summary) => summary.permissionMode);
+
+  it("reports the mode its tools really run under", async () => {
+    expect(await modes({ defaultPermissionMode: "auto" })).toEqual(["auto", "ask"]);
+    expect(await modes({ defaultPermissionMode: "accept-edits" })).toEqual(["accept-edits", "ask"]);
+    expect(await modes({})).toEqual(["ask", "ask"]);
+    expect(await modes({ defaultPermissionMode: "inherit" })).toEqual(["ask", "ask"]);
+  });
+
+  it("stays readable when the settings are not", async () => {
+    expect(await modes(new Error("no settings"))).toEqual(["ask", "ask"]);
   });
 });

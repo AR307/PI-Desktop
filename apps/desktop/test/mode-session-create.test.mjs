@@ -14,6 +14,7 @@ const imports = {
   "../services/session-search": {},
   "../services/side-chats": { clearStaleSideChats: async () => {} },
   "../services/session-configuration": {},
+  "../experts/expert-launch": { prepareExpertForTurnLaunch: async () => ({ ok: true }), validateSessionBaseModeSwitch: async () => undefined, validateSessionCreateExpert: () => undefined },
 };
 new Function("require", "exports", "module", ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },

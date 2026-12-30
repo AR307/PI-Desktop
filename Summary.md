@@ -1,3 +1,24 @@
+## PI-Desktop 0.26.0-beta.1.mc.1
+
+- Merge vastsa/PI-Desktop at ba146ffe2 into the MirrorCoding desktop fork.
+  Target Windows x64 and macOS arm64/x64 on the reviewed release channel.
+- Keep MirrorCoding model groups, Fast/Ultra, manual check-in, offline
+  dictation, screenshots, side chats and phone sync on the new composer,
+  subagent scheduler and RACP client. Retain partial reports on resume.
+- Share queue metadata decoding and isolate the delegation model fixture.
+  Run hidden Windows transcript tests with offscreen frames and focus.
+- Seed completed onboarding only for isolated Expert and demo profiles.
+  Exercise all three composer modes, the visible phone authorization button
+  and distinct comparison frames. Use native paths in the clone fixture.
+- Measure plugin slot history against the source directories present at
+  the PR base, including revisions before the desktop shared folder.
+- Use the upstream Host schema through v46 and build macOS with Rust 1.93.
+
+## MirrorCoding desktop release channel
+
+- Exclude MirrorCoding tags from automatic republishing so the reviewed
+  release keeps its selected channel, notes and packaged installers.
+
 ## Desktop manual check-in and offline dictation
 
 - Release 0.25.0-beta.3.mc.4 targets Windows x64 and macOS arm64/x64; no Android package is included.

@@ -1,5 +1,6 @@
 import { useChatSessionCapability } from "../../../hooks/use-chat-session-capability";
 import { SubagentStopButton } from "./SubagentStopButton";
+import { SubagentIssueNotice } from "./SubagentIssueNotice";
 import { PlanHistoryCard } from "./PlanHistoryCard";
 import { planSubmission } from "../../../lib/plan-history";
 import { reviewChangeFromMessage } from "../../../lib/workspace-review";
@@ -108,6 +109,12 @@ type ToolRowProps = {
  * depend on that message and their nested run; topology rows additionally
  * depend on the status/timing for their own delegation, not on Map identity.
  */
+function isSteeringSkip(result: unknown): boolean {
+  if (!result || typeof result !== "object" || !("details" in result)) return false;
+  const details = result.details;
+  return !!details && typeof details === "object" && "steeringSkipped" in details && details.steeringSkipped === true;
+}
+
 function toolRowPropsEqual(
   previous: ToolRowProps,
   next: ToolRowProps,
@@ -135,7 +142,7 @@ export const ToolRow = memo(function ToolRow(props: ToolRowProps) {
   const { message, variant = "default" } = props;
   const cardEntry = useSlotEntryForKey(
     "toolCard",
-    variant === "default" && message.toolStatus !== "denied" ? message.toolName : undefined,
+    variant === "default" && message.toolStatus !== "denied" && message.toolName?.startsWith("plugin_") ? message.toolName : undefined,
   );
   const proposal = planSubmission(message);
   if (proposal && variant === "default" && message.toolStatus !== "denied") {
@@ -143,7 +150,7 @@ export const ToolRow = memo(function ToolRow(props: ToolRowProps) {
   }
   const hostRow = <HostToolRow {...props} />;
   return cardEntry ? (
-    <PluginToolCard key={cardEntry.id} entry={cardEntry} message={message} fallback={hostRow} />
+    <PluginToolCard key={cardEntry.sequence} entry={cardEntry} message={message} fallback={hostRow} />
   ) : (
     hostRow
   );
@@ -168,12 +175,13 @@ function HostToolRow({
   const activeWorkPanelTabId = useAppStore((s) => s.activeWorkPanelTabId);
   const returned = isReturnToParent(message);
   const returnDetails = subagentReturnDetails(message);
-  const status = message.toolStatus;
+  const skipped = isSteeringSkip(message.toolResult);
+  const status = skipped ? undefined : message.toolStatus;
   const action = getToolAction(message.toolName);
   // A run row states what the command did, not what the call around it did: an
   // exit code the shell reported outranks a tool call that came back fine
   // (D227). Property reads only, so a streaming row can afford it every tick.
-  const run = action === "run" ? runOutcome(message) : null;
+  const run = action === "run" && !skipped ? runOutcome(message) : null;
   const failed = status === "error" || run === "failed" || returnDetails?.status === "failed" || returnDetails?.status === "timed_out";
   // A tool call never opens itself: the payload waits for the user, and a
   // failure or denial stays in the row head either way.
@@ -279,7 +287,7 @@ function HostToolRow({
         jobRow.state && t(`backgroundTasks.${jobRow.state}`),
       ].filter(Boolean).join(" · ")
     : lifecycle ? rosterSummary : argSummary;
-  const statusLabel = returned ? t(subagentReturnLabel(returnDetails?.status)) : creating
+  const statusLabel = returned ? t(subagentReturnLabel(returnDetails?.status)) : skipped ? t("chat.toolSkippedForSteering") : creating
     ? t("chat.subagentCreating")
     : outcome
       ? t(`chat.subagentStatus.${outcome}`)
@@ -335,9 +343,10 @@ function HostToolRow({
     <div
       className={`tool-row ${variant === "topology" ? "subagent-topology-node" : ""} ${
         renderedOpen ? "open" : ""
-      } status-${failed ? "error" : status || "success"}${outcome ? ` outcome-${outcome.replaceAll("_", "-")}` : ""}${creating ? " outcome-creating" : ""}`}
+      } status-${skipped ? "skipped" : failed ? "error" : status || "success"}${outcome ? ` outcome-${outcome.replaceAll("_", "-")}` : ""}${creating ? " outcome-creating" : ""}`}
       role={variant === "topology" ? "listitem" : "region"}
       data-message-id={message.id}
+      data-tool-kind={message.toolName}
       aria-label={`${t("chat.toolCall")}: ${rawName}${agentName ? `, ${agentName}` : ""}${modelLabel ? `, ${modelLabel}` : ""}${statusLabel ? `, ${statusLabel}` : ""}`}
     >
       {variant === "topology" ? (
@@ -394,6 +403,7 @@ function HostToolRow({
                 {summary}
               </span>
             ) : null}
+            {delegationId ? <SubagentIssueNotice delegationId={delegationId} outcome={outcome} /> : null}
             {delegate?.items.length ? (
               <span className="subagent-topology-node-steps">
                 {t("chat.processingSteps", { count: delegate.items.length })}
@@ -474,7 +484,7 @@ function HostToolRow({
               </span>
             ) : null}
             <ToolChips chips={chips} />
-            {runHead && statusLabel ? (
+            {skipped ? <span className="tool-row-status">{statusLabel}</span> : runHead && statusLabel ? (
               <span
                 className={`tool-row-state ${statusTone}`}
                 role="status"
