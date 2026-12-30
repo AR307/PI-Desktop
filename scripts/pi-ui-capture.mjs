@@ -124,7 +124,7 @@ try {
   try {
     await host.start();
     await host.call("workspace.set", { path: project });
-    await host.call("settings.set", { language: "en", developerMode: false, onboardingDismissed: true, autoGenerateTitle: false });
+    await host.call("settings.set", { language: "en", developerMode: false, onboardingDismissed: true, mirrorCodingWelcomeCompleted: true, autoGenerateTitle: false });
     const { provider } = await host.call("providers.create", {
       name: "Demo", vendorKey: "custom", type: "openai_compatible", protocol: "openai_compatible",
       baseUrl: "http://127.0.0.1:1/v1", authKind: "api_key_and_base_url", defaultModelId: "fixture",

@@ -85,9 +85,11 @@ function fixture(context) {
     JSON.stringify({ sha, frames: { appearance: [items] } }));
   setFrames("before", base, [font]);
   setFrames("after", head, [font, codeFont]);
-  const image = tone => readFileSync(new URL(`../apps/desktop/src/assets/brand/logo-${tone}.png`, import.meta.url));
-  const before = image("light");
-  const after = image("dark");
+  const image = side => readFileSync(new URL(
+    "../.github/pr-assets/composer-caret-scroll/composer-caret-scroll-" + side + ".png", import.meta.url,
+  ));
+  const before = image("before");
+  const after = image("after");
   const writeImage = (side, buffer) => writeFileSync(join(root, side, "appearance-0.png"), buffer);
   writeImage("before", before);
   writeImage("after", after);

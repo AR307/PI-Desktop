@@ -7,6 +7,9 @@
   subagent scheduler and RACP client. Retain partial reports on resume.
 - Share queue metadata decoding and isolate the delegation model fixture.
   Run hidden Windows transcript tests with offscreen frames and focus.
+- Seed completed onboarding only for isolated Expert and demo profiles.
+  Exercise all three composer modes, the visible phone authorization button
+  and distinct comparison frames. Use native paths in the clone fixture.
 - Use the upstream Host schema through v46 and build macOS with Rust 1.93.
 
 ## MirrorCoding desktop release channel

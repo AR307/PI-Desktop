@@ -191,6 +191,7 @@ async function seedDataDir({ hostBin, stubPort }) {
     });
     const providerId = created.provider?.id ?? created.id;
     await host.call("settings.set", {
+      mirrorCodingWelcomeCompleted: true,
       defaultProviderId: providerId,
       defaultModelId: "stub-experts",
       defaultMode: "agent",
@@ -389,7 +390,7 @@ async function main() {
       exampleKeys.join(", "),
     );
 
-    // Verify orthogonal Base Mode picker (Agent | PTC only) & Settings -> Modes retired.
+    // Verify orthogonal Base Mode picker (Agent | PTC | Image) & Settings -> Modes retired.
     const initialSessionsRes = await ipcInvoke(renderer, "pi-desktop/session/list");
     const sessionCountBeforeDraft = initialSessionsRes.data.sessions.length;
 
@@ -452,17 +453,18 @@ async function main() {
     const modeMenuState = await renderer.until(
       () => {
         const items = [...document.querySelectorAll('.composer-mode-menu [role="menuitemradio"]')];
-        return items.length === 2
+        return items.length === 3
           ? items.map((el) => ({ label: el.textContent.trim(), disabled: el.disabled }))
           : null;
       },
       null,
-      "base mode menu items (Agent | PTC only)",
+      "base mode menu items (Agent | PTC | Image)",
       5_000,
     );
-    const ptcDisabledForGuard = modeMenuState.length === 2 && modeMenuState[1].disabled === true;
+    const ptcDisabledForGuard = modeMenuState.length === 3 &&
+      !modeMenuState[0].disabled && modeMenuState[1].disabled && !modeMenuState[2].disabled;
     check(
-      "2c. Base Mode picker lists ONLY Agent & PTC and disables PTC for Agent-only Expert",
+      "2c. Mode picker keeps Image available and disables PTC for Agent-only Expert",
       ptcDisabledForGuard,
       JSON.stringify(modeMenuState),
     );

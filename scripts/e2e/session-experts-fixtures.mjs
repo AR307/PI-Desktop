@@ -267,6 +267,7 @@ export function createE2EHarness(prefix = "pi-experts-suite-") {
       });
       const providerId = created.provider?.id ?? created.id;
       await host.call("settings.set", {
+        mirrorCodingWelcomeCompleted: true,
         defaultProviderId: providerId,
         defaultModelId: "stub-model",
         defaultMode,
@@ -1147,6 +1148,7 @@ export async function seedSchemaV40Fixture({
     });
     providerId = created.provider?.id ?? created.id;
     await host.call("settings.set", {
+      mirrorCodingWelcomeCompleted: true,
       defaultProviderId: providerId,
       defaultModelId: "stub-model",
       defaultMode: "agent",
@@ -1512,6 +1514,7 @@ export async function seedComprehensiveV40Fixture({
     });
     providerId = created.provider?.id ?? created.id;
     await host.call("settings.set", {
+      mirrorCodingWelcomeCompleted: true,
       defaultProviderId: providerId,
       defaultModelId: "stub-model",
       defaultMode: "agent",

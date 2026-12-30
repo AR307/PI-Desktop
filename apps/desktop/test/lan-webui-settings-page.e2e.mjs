@@ -101,7 +101,7 @@ async function open(t, script, { roles, prepare, liveVoice, width = 390, height 
     [IPC.invoke.projectGroupCreate]: ({ name, folders }) => { const group = { ...groups[0], id: `g${groups.length}`, name, primaryPath: folders[0], roots: folders.map((path, position) => ({ path, name, position })) }; groups.push(group); return { group }; },
     [IPC.invoke.projectGroupInstructionsGet]: () => ({ content: "Use tabs." }),
     [IPC.invoke.projectGroupInstructionsSave]: ({ content }) => ({ content }),
-    [IPC.invoke.projectCloneCheckout]: ({ parentPath }) => ({ path: `${parentPath}/tool`, name: "tool" }),
+    [IPC.invoke.projectCloneCheckout]: ({ parentPath }) => ({ path: join(parentPath, "tool"), name: "tool" }),
     [IPC.invoke.projectRemove]: ({ path }) => { groups.splice(groups.findIndex((group) => group.primaryPath === path), 1); return { removed: true, sessionsRemoved: 1, removedPaths: [path] }; },
     [IPC.invoke.mcpList]: ({ level } = {}) => ({ servers: level === "project" ? [] : [mcp], statuses: [{ serverId: "docs", state: "failed", toolCount: 0, message: "401", authRequired: true, updatedAt: 1 }] }),
     [IPC.invoke.mcpOauthStart]: () => {
@@ -321,7 +321,7 @@ test("a phone signs in to an MCP server by pasting the last address", { timeout:
     document.querySelector(".oauth-answer button[type=submit]").click();`;
   const { results, problems, received } = await open(t, [
     `await wait(() => document.querySelector(".model-provider-row"), "the page"); await tab("MCP");
-     const authorize = await wait(() => document.querySelector(".settings-icon-button.is-action-highlight"), "the authorize button");
+     const authorize = await wait(() => [...document.querySelectorAll(".agent-capability-row-actions button")].find((button) => button.innerText.trim() === "Authorize" && !button.disabled), "the authorize button");
      authorize.click();
      await wait(() => document.querySelector(".oauth-answer input"), "the paste field");
      const rect = document.querySelector('[role="dialog"]').getBoundingClientRect();
